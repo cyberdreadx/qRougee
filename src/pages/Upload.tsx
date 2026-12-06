@@ -9,7 +9,7 @@ import { useRougeChain } from '../hooks/useRougeChain';
 import { pinFolder, pinJson } from '../utils/pinata';
 import { type RoyaltySplit, type RoyaltyPayee, GENRES, formatDuration } from '../data/mockData';
 import { deploySplitter } from '../utils/royaltySplitter';
-import { getApiBase } from '../config/network';
+import { getApiBase, getNetwork } from '../config/network';
 import { analyzeAudio } from '../utils/audioAnalysis';
 import WaveformPreview from '../components/WaveformPreview';
 import { useNftTracks } from '../hooks/useNftTracks';
@@ -475,7 +475,7 @@ export default function UploadPage() {
                 let confirmed = false;
                 while (Date.now() < deadline) {
                     try {
-                        const r = await fetch(`https://testnet.rougechain.io/api/token/${tokenSymbol}/metadata`);
+                        const r = await fetch(`${getApiBase()}/token/${encodeURIComponent(tokenSymbol)}/metadata`);
                         if (r.ok) { confirmed = true; break; }
                     } catch { /* not mined yet */ }
                     await new Promise(r => setTimeout(r, 1_500));
@@ -932,7 +932,7 @@ export default function UploadPage() {
                             <div className="chain-info-title">Transaction Details</div>
                             <div className="chain-info-row">
                                 <span className="chain-info-label">Network</span>
-                                <span className="chain-info-value">RougeChain Testnet</span>
+                                <span className="chain-info-value">RougeChain {getNetwork().label}</span>
                             </div>
                             <div className="chain-info-row">
                                 <span className="chain-info-label">Action</span>

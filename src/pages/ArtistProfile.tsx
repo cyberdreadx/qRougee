@@ -8,6 +8,7 @@ import { useWallet } from '../hooks/useWallet';
 import { useRougeChain } from '../hooks/useRougeChain';
 import * as ext from '../utils/extensionSigner';
 import TrackCard from '../components/TrackCard';
+import { getNetwork } from '../config/network';
 
 export default function ArtistProfile() {
     const { id } = useParams<{ id: string }>();
@@ -148,7 +149,7 @@ export default function ArtistProfile() {
                 </div>
                 <div className="chain-info-row">
                     <span className="chain-info-label">Network</span>
-                    <span className="chain-info-value">RougeChain Testnet</span>
+                    <span className="chain-info-value">RougeChain {getNetwork().label}</span>
                 </div>
                 <div className="chain-info-row">
                     <span className="chain-info-label">Collections</span>
