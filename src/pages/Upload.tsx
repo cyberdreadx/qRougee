@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
     Upload as UploadIcon, Music, CheckCircle, Loader, AlertCircle,
@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useWallet } from '../hooks/useWallet';
 import { useRougeChain } from '../hooks/useRougeChain';
-import { pinFolder, pinJson } from '../utils/pinata';
+import { pinFolder, pinJson, getUploadAuth } from '../utils/pinata';
 import { type RoyaltySplit, type RoyaltyPayee, GENRES, formatDuration } from '../data/mockData';
 import { deploySplitter } from '../utils/royaltySplitter';
 import { getApiBase, getNetwork } from '../config/network';
@@ -51,6 +51,8 @@ interface Draft {
 }
 
 const DRAFTS_KEY = 'qrougee_drafts';
+/** Highest secondary-sale royalty a creator can set (percent). */
+const MAX_ROYALTY_PCT = 25;
 
 function loadDrafts(): Draft[] {
     try {
@@ -139,11 +141,18 @@ export default function UploadPage() {
     const [isMinting, setIsMinting] = useState(false);
     const [mintSuccess, setMintSuccess] = useState(false);
     const [mintError, setMintError] = useState<string | null>(null);
+    // The error box sits at the top of a long page; bring it into view when it
+    // appears so a failed mint isn't silently off-screen.
+    const mintErrorRef = useRef<HTMLDivElement | null>(null);
+    useEffect(() => {
+        if (mintError) mintErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, [mintError]);
     const [mintResult, setMintResult] = useState<{
         collectionId?: string;
         tokenId?: string;
         tokenSymbol?: string;
         collectibleColId?: string;
+        collectibleError?: string | null;
     }>({});
     const [mintStep, setMintStep] = useState('');
 
@@ -336,11 +345,18 @@ export default function UploadPage() {
             let audioIpfsUrl = '';
             let coverIpfsUrl = '';
 
+            // Short-lived, pin-only upload key from the site's server (one
+            // wallet signature); the master Pinata key never reaches the browser.
+            setMintStep('Authorizing upload... Sign in your wallet.');
+            const pinAuth = await getUploadAuth({ publicKey: walletKeys.publicKey, walletKeys, isExtension: isExtensionWallet });
+            setMintStep('Uploading assets to IPFS...');
+
             if (folderFiles.length > 0) {
                 const folder = await pinFolder(
                     `${form.artist} — ${form.title}`,
                     folderFiles,
                     pinataTags,
+                    pinAuth,
                 );
                 if (audioFile) {
                     const ext = audioFile.name.split('.').pop() || 'mp3';
@@ -382,34 +398,41 @@ export default function UploadPage() {
                 metadata,
                 `${form.artist} — ${form.title} (metadata)`,
                 { ...pinataTags, type: 'track-metadata' },
+                pinAuth,
             );
 
             // Step 2b: If collaborators are set, deploy an on-chain royalty splitter
             // and use its contract address as the collection's royaltyRecipient, so
             // every secondary-sale royalty fans to collaborators automatically. A
-            // collection's recipient can't be changed after creation, so this must
-            // happen before createCollection. Best-effort: if deploy fails we fall
-            // back to the creator as the single recipient.
+            // collection's recipient can't be changed after creation, so if the
+            // deploy fails we stop here instead of quietly sending every royalty
+            // to the creator (collaborators would never see a cent).
             let royaltyRecipient: string | undefined;
-            if (form.royaltyPayees.length > 0) {
-                setMintStep('Deploying royalty splitter contract...');
+            const splitPayees = form.royaltyPayees
+                .filter((p) => p.address.trim() && p.pct > 0)
+                .map((p) => ({ address: p.address.trim(), weight: p.pct }));
+            if (splitPayees.length > 0) {
+                setMintStep('Deploying royalty splitter contract (10 XRGE)... Sign in your wallet.');
                 try {
                     const { address: splitterAddr } = await deploySplitter(
-                        getApiBase(),
-                        address || walletKeys.publicKey,
-                        form.royaltyPayees
-                            .filter((p) => p.address.trim() && p.pct > 0)
-                            .map((p) => ({ address: p.address.trim(), weight: p.pct })),
+                        rc,
+                        { publicKey: walletKeys.publicKey, walletKeys, isExtension: isExtensionWallet },
+                        splitPayees,
                     );
                     royaltyRecipient = splitterAddr;
                 } catch (splitErr) {
-                    console.warn('Royalty splitter deploy failed — royalties will go to the creator:', splitErr);
+                    throw new Error(
+                        `Couldn't deploy the royalty splitter for your collaborators (${splitErr instanceof Error ? splitErr.message : String(splitErr)}). ` +
+                        'Nothing was minted. Try again, or remove the collaborator splits to mint without them.',
+                    );
                 }
             }
 
             // Secondary-sale royalty (bps). This is the resale royalty, NOT the
             // primary revenue split — keep it in the industry 5–10% range.
-            const secondaryRoyaltyBps = Math.round(Math.min(100, Math.max(0, form.secondaryRoyaltyPct)) * 100);
+            // Same 0–25% cap as the form, enforced here too (a restored draft or edited
+            // storage could otherwise carry up to 100%).
+            const secondaryRoyaltyBps = Math.round(Math.min(MAX_ROYALTY_PCT, Math.max(0, Number(form.secondaryRoyaltyPct) || 0)) * 100);
 
             // Step 3: Create NFT Collection on-chain
             setMintStep('Creating master NFT collection...');
@@ -504,6 +527,7 @@ export default function UploadPage() {
 
             // Step 7: Create collectible album cover collection (if enabled)
             let collectibleColId: string | undefined;
+            let collectibleError: string | null = null;
             if (form.collectibleEnabled) {
                 setMintStep('Creating collectible collection...');
                 try {
@@ -525,15 +549,16 @@ export default function UploadPage() {
                     const colRes = isExtensionWallet
                         ? await ext.nftCreateCollection(walletKeys.publicKey, colOpts)
                         : await rc.nft.createCollection(walletKeys, colOpts);
+                    // Check the result: a refused tx used to be reported as success.
+                    if (!colRes.success) throw new Error(colRes.error || 'the node refused it');
                     collectibleColId = (colRes.data as { collection_id?: string })?.collection_id || colSymbol;
                 } catch (colErr) {
                     console.warn('Collectible collection creation failed:', colErr);
-                    setMintStep('Track published! Collectible collection creation failed — can be retried later.');
-                    await new Promise(r => setTimeout(r, 2000));
+                    collectibleError = `Your track is live, but the collectible edition wasn't created: ${colErr instanceof Error ? colErr.message : String(colErr)}`;
                 }
             }
 
-            setMintResult({ collectionId, tokenId: '1', tokenSymbol, collectibleColId });
+            setMintResult({ collectionId, tokenId: '1', tokenSymbol, collectibleColId, collectibleError });
             setIsMinting(false);
             setMintSuccess(true);
             if (activeDraftId) { removeDraft(activeDraftId); }
@@ -601,6 +626,11 @@ export default function UploadPage() {
                             </div>
                         )}
                     </div>
+                    {mintResult.collectibleError && (
+                        <p role="alert" style={{ color: '#f87171', fontSize: '0.875rem', margin: '0 0 16px' }}>
+                            {mintResult.collectibleError}
+                        </p>
+                    )}
                     <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
                         <button
                             className="btn btn-primary"
@@ -730,7 +760,7 @@ export default function UploadPage() {
             )}
 
             {mintError && (
-                <div className="mint-error" style={{
+                <div className="mint-error" role="alert" ref={mintErrorRef} style={{
                     display: 'flex', alignItems: 'center', gap: 8,
                     padding: '12px 16px', marginBottom: 24,
                     background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(220,38,38,0.3)',
@@ -1057,7 +1087,7 @@ export default function UploadPage() {
                             <label className="form-label">Secondary-sale royalty %</label>
                             <input type="number" className="form-input" min={0} max={25} step={0.5}
                                 value={form.secondaryRoyaltyPct}
-                                onChange={e => setForm({ ...form, secondaryRoyaltyPct: Math.min(25, Math.max(0, parseFloat(e.target.value) || 0)) })} />
+                                onChange={e => setForm({ ...form, secondaryRoyaltyPct: Math.min(MAX_ROYALTY_PCT, Math.max(0, parseFloat(e.target.value) || 0)) })} />
                             <p className="text-xs text-muted" style={{ marginTop: 4 }}>
                                 The royalty you earn on every <strong>resale</strong> of the master &amp; collectibles —
                                 separate from the revenue split above. Industry standard is 5–10%.

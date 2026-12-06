@@ -9,7 +9,9 @@
  * Provides drop-in replacements for @rougechain/sdk write methods.
  */
 
+import { stringifyJson } from '@rougechain/sdk';
 import { getApiBase } from '../config/network';
+import { wireNumbers, hasBigInt, parseJsonExact, MAX_QUANTA } from './chainNumbers';
 
 // ── Helpers ───────────────────────────────────────────────────────
 
@@ -62,6 +64,15 @@ async function signPayload(payload: Payload, publicKey: string): Promise<SignedT
     const provider = getProvider();
     if (!provider) throw new Error('RougeChain wallet extension not available');
 
+    // Extensions JSON.stringify the payload, which throws on bigint. Integers a
+    // double holds exactly go back to plain numbers (same signed bytes); anything
+    // larger can't be signed exactly by the extension, so refuse instead of
+    // letting it round to a different amount.
+    payload = wireNumbers(payload);
+    if (hasBigInt(payload)) {
+        throw new Error("Your wallet extension can't sign this exact amount yet. Use a whole-XRGE amount (or fewer decimals), or the built-in wallet.");
+    }
+
     let result: ExtensionSignResult;
     try {
         result = await provider.signTransaction(payload);
@@ -91,14 +102,14 @@ async function submitSigned(endpoint: string, signedTx: SignedTx): Promise<ApiRe
         res = await fetch(`${getApiBase()}${endpoint}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(signedTx),
+            body: stringifyJson(signedTx),
         });
     } catch (e: unknown) {
         throw new Error(`Network error: ${errMessage(e) || 'could not reach node'}`);
     }
     let data: { success?: boolean; error?: string; [key: string]: unknown };
     try {
-        data = await res.json();
+        data = parseJsonExact(await res.text());
     } catch {
         throw new Error(`Node returned ${res.status} with non-JSON response`);
     }
@@ -147,14 +158,24 @@ export interface ContractAttach {
     amount: number | bigint | string;
 }
 
-function normalizeAttach(attach: ContractAttach): { symbol: string; amount: number } {
+/**
+ * Attached payment, exact. Amounts that fit a JS number stay numbers; bigger
+ * ones stay bigint (the SDK path posts them exactly; the extension path refuses
+ * them in signPayload rather than rounding).
+ */
+function normalizeAttach(attach: ContractAttach): { symbol: string; amount: number | bigint } {
     const symbol = String(attach.symbol).trim().toUpperCase();
-    const amount = Number(attach.amount);
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-        throw new Error('Payment amount must be a positive integer (quanta for XRGE).');
-    }
-    return { symbol, amount };
+    const raw = attach.amount;
+    let q: bigint;
+    if (typeof raw === 'bigint') q = raw;
+    else if (typeof raw === 'number' && Number.isSafeInteger(raw)) q = BigInt(raw);
+    else if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) q = BigInt(raw.trim());
+    else throw new Error('Payment amount must be a positive integer (quanta for XRGE).');
+    if (q <= 0n || q > MAX_QUANTA) throw new Error('Payment amount must be a positive integer (quanta for XRGE).');
+    return { symbol, amount: q <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(q) : q };
 }
+
+type QueryBody = { success?: boolean; error?: string | null; returnData?: unknown; gasUsed?: number; events?: unknown[] };
 
 export interface ContractQueryResult {
     success: boolean;
@@ -178,9 +199,9 @@ export async function contractQuery(
     try {
         const res = await fetch(
             `${getApiBase()}/contract/${encodeURIComponent(contractAddr.trim().toLowerCase())}/query`,
-            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stringifyJson(body) },
         );
-        const data = await res.json().catch(() => ({}));
+        const data = await res.text().then(t => parseJsonExact<QueryBody>(t)).catch((): QueryBody => ({}));
         return {
             success: data.success === true,
             error: data.error,
@@ -424,4 +445,44 @@ export async function nftTransfer(
         timestamp: Date.now(), nonce: generateNonce(),
     };
     return signAndSubmit('/v2/nft/transfer', payload, publicKey);
+}
+
+/** Creator only, reversible: a frozen collection accepts no mints (pause / resume minting). */
+export async function nftFreezeCollection(publicKey: string, collectionId: string, frozen: boolean): Promise<ApiResult> {
+    const payload: Payload = {
+        type: 'nft_freeze_collection', from: publicKey, collectionId, frozen, fee: 0.1,
+        timestamp: Date.now(), nonce: generateNonce(),
+    };
+    return signAndSubmit('/v2/nft/freeze-collection', payload, publicKey);
+}
+
+/**
+ * Signed contract deployment through the extension (POST /v2/contract/publish,
+ * GAME_READY). The node refuses the old unsigned /v2/contract/deploy (410 Gone).
+ * The address derives from (from, nonce, wasm), so it's known before mining.
+ */
+export async function contractPublish(
+    publicKey: string,
+    wasmBase64: string,
+    nonce: string,
+): Promise<ApiResult & { address?: string }> {
+    const chainId = await getChainId();
+    const payload: Payload = {
+        type: 'contract_deploy',
+        from: publicKey,
+        wasm: wasmBase64,
+        ...(chainId ? { chainId } : {}),
+        timestamp: Date.now(),
+        nonce,
+    };
+    const r = await signAndSubmit('/v2/contract/publish', payload, publicKey);
+    return { ...r, address: (r.data as { address?: string } | undefined)?.address };
+}
+
+/** Sign an off-chain auth payload (not submitted to the node), e.g. upload auth. */
+export async function signAuthPayload(
+    publicKey: string,
+    payload: Record<string, unknown> & { from: string; timestamp: number; nonce: string },
+): Promise<SignedTx> {
+    return signPayload(payload, publicKey);
 }

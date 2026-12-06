@@ -12,6 +12,7 @@ import { getNetworkId } from '../config/network';
 import * as ext from '../utils/extensionSigner';
 import ArtistProfileCard from '../components/ArtistProfileCard';
 import NameRegisterCard from '../components/NameRegisterCard';
+import { parseWholeAmount } from '../utils/chainNumbers';
 
 /* ────────────────────────────────────────────────────────── */
 
@@ -237,8 +238,8 @@ export default function WalletPage() {
         setSendError('');
         setSendSuccess('');
         try {
-            const amt = parseFloat(sendAmount);
-            if (isNaN(amt) || amt <= 0) throw new Error('Invalid amount');
+            // Transfers are whole units on chain; a decimal would be cut off silently.
+            const amt = parseWholeAmount(sendAmount, sendToken);
             const txOpts = { to: sendTo, amount: amt, token: sendToken === 'XRGE' ? undefined : sendToken };
             const result = isExtensionWallet
                 ? await ext.transfer(walletKeys.publicKey, txOpts as { to: string; amount: number; token?: string })

@@ -3,6 +3,7 @@ import type { NftCollection, NftToken } from '@rougechain/sdk';
 import { useRougeChain } from './useRougeChain';
 import { MOCK_TRACKS, type Track, type RoyaltySplit, type RoyaltyPayee } from '../data/mockData';
 import { coverFallback } from '../utils/coverArt';
+import { isGenuineToken } from '../utils/artLock';
 
 // Older mints stored IPFS URLs with an unencoded folder name (raw spaces / em-dash), which
 // won't load. Percent-encode http(s) URLs so both audio and cover resolve (encodeURI is
@@ -150,7 +151,11 @@ export function NftTracksProvider({ children }: { children: ReactNode }) {
                 collections.map(async (col): Promise<Track[]> => {
                     try {
                         const { tokens } = await rc.nft.getTokens(col.collection_id, { limit: 50 });
-                        return tokens.map(token => nftTokenToTrack(token, col));
+                        // Art lock: drop tokens a non-creator minted with anything other
+                        // than the collection's own cover (fake art / fake tracks).
+                        return tokens
+                            .filter(token => isGenuineToken(token, col))
+                            .map(token => nftTokenToTrack(token, col));
                     } catch {
                         return [];
                     }

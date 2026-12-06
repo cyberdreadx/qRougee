@@ -7,11 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "selftest": "esbuild scripts/selftest.ts --bundle --platform=node --format=esm --outfile=scripts/.selftest.mjs --log-level=warning --external:wabt --define:import.meta.env={\\\"DEV\\\":false} \"--banner:js=import{createRequire}from'module';const require=createRequire(import.meta.url);\" && node scripts/.selftest.mjs"
   },
   "dependencies": {
     "@noble/hashes": "^2.0.1",
-    "@rougechain/sdk": "^1.12.0",
+    "@rougechain/sdk": "^1.16.0",
     "@scure/bip39": "^2.0.1",
     "animejs": "^4.3.6",
     "lucide-react": "^0.575.0",

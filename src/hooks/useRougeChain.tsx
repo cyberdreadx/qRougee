@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { RougeChain } from '@rougechain/sdk';
 import { getApiBase } from '../config/network';
+import { losslessFetch } from '../utils/chainNumbers';
 
 interface RougeChainContextType {
     rc: RougeChain;
@@ -11,7 +12,8 @@ const RougeChainContext = createContext<RougeChainContextType | null>(null);
 export function RougeChainProvider({ children }: { children: ReactNode }) {
     // Built once per load against the selected network; NetworkSwitcher reloads
     // the app on change so this re-instantiates against the new endpoint.
-    const rc = useMemo(() => new RougeChain(getApiBase()), []);
+    // losslessFetch keeps u64 prices exact when read back from the node.
+    const rc = useMemo(() => new RougeChain(getApiBase(), { fetch: losslessFetch }), []);
 
     return (
         <RougeChainContext.Provider value={{ rc }}>
