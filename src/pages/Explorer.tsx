@@ -6,6 +6,7 @@ import {
 import { useRougeChain } from '../hooks/useRougeChain';
 import { useNftTracks } from '../hooks/useNftTracks';
 import { explorerUrl, truncateHash } from '../utils/explorer';
+import { getNetwork } from '../config/network';
 
 
 interface ChainTx {
@@ -159,7 +160,7 @@ export default function Explorer() {
                 </div>
             </div>
             <p className="text-muted" style={{ marginBottom: 24 }}>
-                RougeChain Testnet · Live on-chain data
+                RougeChain {getNetwork().label} · Live on-chain data
             </p>
 
             {/* Stats Row */}
