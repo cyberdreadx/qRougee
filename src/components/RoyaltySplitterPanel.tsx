@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Coins, Plus, Trash2, Rocket, Send, Copy } from 'lucide-react';
 import { useWallet } from '../hooks/useWallet';
-import { getApiBase } from '../config/network';
+import { useRougeChain } from '../hooks/useRougeChain';
 import { deploySplitter, distribute, type Payee } from '../utils/royaltySplitter';
 
 /**
@@ -10,7 +10,9 @@ import { deploySplitter, distribute, type Payee } from '../utils/royaltySplitter
  * distribute accrued royalties trustlessly with one call.
  */
 export default function RoyaltySplitterPanel() {
-    const { isConnected, publicKey } = useWallet();
+    const { isConnected, publicKey, walletKeys, isExtensionWallet } = useWallet();
+    const rc = useRougeChain();
+    const signer = publicKey ? { publicKey, walletKeys, isExtension: isExtensionWallet } : null;
     const [payees, setPayees] = useState<Payee[]>([
         { address: '', weight: 50 },
         { address: '', weight: 50 },
@@ -34,14 +36,14 @@ export default function RoyaltySplitterPanel() {
     const removePayee = (i: number) => setPayees((ps) => ps.filter((_, idx) => idx !== i));
 
     const onDeploy = async () => {
-        if (!publicKey) return;
+        if (!signer) return;
         setDeploying(true);
         setError(null);
         setStatus(null);
         try {
             const { address } = await deploySplitter(
-                getApiBase(),
-                publicKey,
+                rc,
+                signer,
                 payees.map((p) => ({ address: p.address.trim(), weight: Math.trunc(Number(p.weight)) })),
             );
             setSplitterAddr(address);
@@ -54,12 +56,12 @@ export default function RoyaltySplitterPanel() {
     };
 
     const onDistribute = async () => {
-        if (!splitterAddr || !publicKey) return;
+        if (!splitterAddr || !signer) return;
         setDistributing(true);
         setError(null);
         setStatus(null);
         try {
-            const r = await distribute(getApiBase(), splitterAddr, publicKey);
+            const r = await distribute(rc, signer, splitterAddr);
             setStatus(r.success ? 'Royalties distributed on-chain.' : r.error || 'Nothing to distribute.');
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));

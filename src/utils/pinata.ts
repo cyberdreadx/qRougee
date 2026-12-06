@@ -1,24 +1,54 @@
+import { generateNonce, signTransaction } from '@rougechain/sdk';
+import * as ext from './extensionSigner';
+import type { MarketSigner } from './marketplace';
+import { UPLOAD_AUTH_TYPE, type SignedUploadAuth } from './uploadAuth';
+
 const PINATA_API = 'https://api.pinata.cloud';
 
-/** Returns auth headers — supports JWT or API key+secret */
-function getAuthHeaders(): Record<string, string> {
-    const jwt = import.meta.env.VITE_PINATA_JWT;
-    if (jwt && jwt !== 'your_pinata_jwt_here' && jwt.includes('.')) {
-        return { Authorization: `Bearer ${jwt}` };
-    }
+/** Auth headers for one upload session. */
+export type PinAuth = Record<string, string>;
 
-    const apiKey = import.meta.env.VITE_PINATA_API_KEY;
-    const apiSecret = import.meta.env.VITE_PINATA_API_SECRET;
-    if (apiKey && apiSecret) {
-        return {
-            pinata_api_key: apiKey,
-            pinata_secret_api_key: apiSecret,
-        };
+/**
+ * Get upload auth for this wallet. The site's server function hands out a
+ * short-lived, pin-only Pinata key after checking a wallet signature, so the
+ * master Pinata key never ships to the browser any more.
+ *
+ * Local dev without `netlify dev`: set VITE_PINATA_JWT in .env.local. That
+ * fallback only exists in dev builds and is stripped from production.
+ */
+export async function getUploadAuth(signer: MarketSigner): Promise<PinAuth> {
+    if (import.meta.env.DEV) {
+        const devJwt = import.meta.env.VITE_PINATA_JWT;
+        if (devJwt && devJwt.includes('.') && devJwt !== 'your_pinata_jwt_here') {
+            return { Authorization: `Bearer ${devJwt}` };
+        }
     }
-
-    throw new Error(
-        'Pinata credentials not set. Add either VITE_PINATA_JWT or VITE_PINATA_API_KEY + VITE_PINATA_API_SECRET to .env',
-    );
+    const payload = {
+        type: UPLOAD_AUTH_TYPE,
+        from: signer.publicKey,
+        timestamp: Date.now(),
+        nonce: generateNonce(),
+    };
+    let signed: SignedUploadAuth;
+    if (signer.isExtension) {
+        signed = await ext.signAuthPayload(signer.publicKey, payload);
+    } else {
+        if (!signer.walletKeys) throw new Error('Connect a wallet to upload');
+        signed = signTransaction(payload as never, signer.walletKeys.privateKey, signer.publicKey) as unknown as SignedUploadAuth;
+    }
+    let res: Response;
+    try {
+        res = await fetch('/.netlify/functions/pinata-key', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(signed),
+        });
+    } catch {
+        throw new Error("Couldn't reach the upload service. Check your connection and try again.");
+    }
+    const data = (await res.json().catch(() => ({}))) as { jwt?: string; error?: string };
+    if (!res.ok || !data.jwt) throw new Error(data.error || `Upload service error (${res.status})`);
+    return { Authorization: `Bearer ${data.jwt}` };
 }
 
 function getGateway(): string {
@@ -50,10 +80,10 @@ function sanitizeKeyvalues(kv?: Record<string, string>): Record<string, string> 
 /** Upload a single File to Pinata and return the IPFS CID + gateway URL */
 export async function pinFile(
     file: File,
-    name?: string,
-    keyvalues?: Record<string, string>,
+    name: string | undefined,
+    keyvalues: Record<string, string> | undefined,
+    headers: PinAuth,
 ): Promise<{ cid: string; url: string }> {
-    const headers = getAuthHeaders();
     const body = new FormData();
     body.append('file', file);
 
@@ -83,10 +113,10 @@ export async function pinFile(
 /** Upload a JSON object to Pinata and return the IPFS CID + gateway URL */
 export async function pinJson(
     json: Record<string, unknown>,
-    name?: string,
-    keyvalues?: Record<string, string>,
+    name: string | undefined,
+    keyvalues: Record<string, string> | undefined,
+    headers: PinAuth,
 ): Promise<{ cid: string; url: string }> {
-    const headers = getAuthHeaders();
 
     const meta: Record<string, unknown> = {};
     if (name) meta.name = name;
@@ -131,9 +161,9 @@ export async function pinJson(
 export async function pinFolder(
     folderName: string,
     files: { path: string; file: File }[],
-    keyvalues?: Record<string, string>,
+    keyvalues: Record<string, string> | undefined,
+    headers: PinAuth,
 ): Promise<{ cid: string; url: string; fileUrl: (path: string) => string }> {
-    const headers = getAuthHeaders();
     const body = new FormData();
 
     // The folder name becomes a path segment in the IPFS retrieval URL, so it must be URL-safe.

@@ -44,12 +44,15 @@ npm run dev
 
 ## Environment Variables
 
-| Variable | Description |
-|----------|-------------|
-| `VITE_PINATA_JWT` | Pinata JWT for IPFS uploads |
-| `VITE_PINATA_API_KEY` | Pinata API key (alternative to JWT) |
-| `VITE_PINATA_API_SECRET` | Pinata API secret (alternative to JWT) |
-| `VITE_PINATA_GATEWAY` | Pinata gateway URL (default: `https://gateway.pinata.cloud/ipfs`) |
+| Variable | Where | Description |
+|----------|-------|-------------|
+| `PINATA_JWT` | Netlify env (server only) | Master Pinata JWT. Used only by `netlify/functions/pinata-key` to issue short-lived, pin-only upload keys to signed-in wallets. Never prefix it with `VITE_`. |
+| `VITE_PINATA_GATEWAY` | build | Pinata gateway URL (default: `https://gateway.pinata.cloud/ipfs`) |
+| `VITE_PINATA_JWT` | `.env.local`, dev only | Optional shortcut for `npm run dev` without `netlify dev`. Ignored in production builds. |
+
+> If you previously deployed with `VITE_PINATA_JWT` / `VITE_PINATA_API_KEY` set, that key was readable in the site's JavaScript. Remove those variables from Netlify, **revoke the key in Pinata**, and set a new `PINATA_JWT` instead.
+
+`npm run selftest` runs offline checks of the money paths (listing/buying exact prices, wallet-extension signing, art lock, upload auth, splitter deploy) against the real SDK.
 
 ## Architecture
 

@@ -6,6 +6,14 @@ import { useRougeChain } from '../hooks/useRougeChain';
 import * as ext from '../utils/extensionSigner';
 import { useNftTracks } from '../hooks/useNftTracks';
 import TokenChart from '../components/TokenChart';
+import { parseWholeAmount } from '../utils/chainNumbers';
+
+/** Slippage choices (percent). A swap fails instead of filling below quote × (1 − slippage). */
+const SLIPPAGE_OPTIONS = [0.5, 1, 3];
+
+function minOutFor(amountOut: number, slippagePct: number): number {
+    return Math.floor(amountOut * (1 - slippagePct / 100));
+}
 
 interface SongToken {
     symbol: string;
@@ -44,6 +52,7 @@ export default function TradePage() {
     const [loading, setLoading] = useState(false);
     const [quote, setQuote] = useState<{ amountOut: number; price: number } | null>(null);
     const [poolTokenAmt, setPoolTokenAmt] = useState('');
+    const [slippagePct, setSlippagePct] = useState(1);
 
     const fetchTokensAndPools = useCallback(async () => {
         setLoading(true);
@@ -183,30 +192,33 @@ export default function TradePage() {
         setSuccess('');
 
         try {
-            const amountNum = parseFloat(amount);
-            if (isNaN(amountNum) || amountNum <= 0) {
-                throw new Error('Invalid amount');
-            }
+            // The node stores swap amounts as whole units; a decimal would be cut off.
+            const amountNum = parseWholeAmount(amount, direction === 'buy' ? 'XRGE' : tokenSymbol);
 
             if (!selectedPool) {
                 throw new Error(`No liquidity pool exists for ${tokenSymbol}/XRGE. The artist needs to create one first.`);
             }
 
-            if (direction === 'buy') {
-                const swapOpts = { tokenIn: 'XRGE', tokenOut: tokenSymbol, amountIn: amountNum, minAmountOut: 0 };
-                const result = isExtensionWallet
-                    ? await ext.dexSwap(walletKeys.publicKey, swapOpts)
-                    : await rc.dex.swap(walletKeys, swapOpts);
-                if (!result.success) throw new Error(result.error || 'Swap failed');
-                setSuccess(`Bought ${tokenSymbol} for ${amount} XRGE`);
-            } else {
-                const swapOpts = { tokenIn: tokenSymbol, tokenOut: 'XRGE', amountIn: amountNum, minAmountOut: 0 };
-                const result = isExtensionWallet
-                    ? await ext.dexSwap(walletKeys.publicKey, swapOpts)
-                    : await rc.dex.swap(walletKeys, swapOpts);
-                if (!result.success) throw new Error(result.error || 'Swap failed');
-                setSuccess(`Sold ${amount} ${tokenSymbol} for XRGE`);
+            const tokenIn = direction === 'buy' ? 'XRGE' : tokenSymbol;
+            const tokenOut = direction === 'buy' ? tokenSymbol : 'XRGE';
+
+            // Re-quote right before signing and set a floor, so the swap fails
+            // instead of filling at any price (it used to send minAmountOut: 0).
+            const fresh = await rc.dex.quote({ poolId: selectedPool.poolId, tokenIn, tokenOut, amountIn: amountNum });
+            const freshOut = Number((fresh as unknown as Record<string, unknown>).amount_out || 0);
+            const minAmountOut = minOutFor(freshOut, slippagePct);
+            if (!(minAmountOut > 0)) {
+                throw new Error('This amount is too small to trade safely. Try a larger amount.');
             }
+
+            const swapOpts = { tokenIn, tokenOut, amountIn: amountNum, minAmountOut };
+            const result = isExtensionWallet
+                ? await ext.dexSwap(walletKeys.publicKey, swapOpts)
+                : await rc.dex.swap(walletKeys, swapOpts);
+            if (!result.success) throw new Error(result.error || 'Swap failed');
+            setSuccess(direction === 'buy'
+                ? `Bought at least ${minAmountOut.toLocaleString()} ${tokenSymbol} for ${amountNum.toLocaleString()} XRGE`
+                : `Sold ${amountNum.toLocaleString()} ${tokenSymbol} for at least ${minAmountOut.toLocaleString()} XRGE`);
 
             setAmount('');
             setQuote(null);
@@ -221,10 +233,13 @@ export default function TradePage() {
 
     const handleCreatePool = async () => {
         if (!walletKeys || !tokenSymbol) return;
-        const xrgeAmt = parseFloat(amount) || 0;
-        const tokenAmt = parseFloat(poolTokenAmt) || 0;
-        if (xrgeAmt <= 0 || tokenAmt <= 0) {
-            setError('Enter both XRGE and token amounts for the pool');
+        let xrgeAmt: number;
+        let tokenAmt: number;
+        try {
+            xrgeAmt = parseWholeAmount(amount, 'XRGE');
+            tokenAmt = parseWholeAmount(poolTokenAmt, tokenSymbol);
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Enter both XRGE and token amounts for the pool');
             return;
         }
         const tok = songTokens.find(t => t.symbol === tokenSymbol);
@@ -336,10 +351,10 @@ export default function TradePage() {
                         <label className="form-label">
                             {direction === 'buy' ? 'Amount (XRGE to spend)' : `Amount (${tokenSymbol || 'tokens'} to sell)`}
                         </label>
-                        <input type="number" className="form-input" placeholder="0.00"
+                        <input type="number" className="form-input" placeholder="0"
                             value={amount}
                             onChange={e => setAmount(e.target.value)}
-                            min={0} step="0.01" />
+                            min={1} step="1" />
                     </div>
 
                     {/* Quote Preview */}
@@ -353,6 +368,25 @@ export default function TradePage() {
                                 <span className="text-muted">You'll receive</span>
                                 <span style={{ fontWeight: 600 }}>
                                     ~{quote.amountOut.toLocaleString(undefined, { maximumFractionDigits: 4 })} {direction === 'buy' ? tokenSymbol : 'XRGE'}
+                                </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                                <span className="text-muted">Minimum received</span>
+                                <span className="text-xs">
+                                    {minOutFor(quote.amountOut, slippagePct).toLocaleString()} {direction === 'buy' ? tokenSymbol : 'XRGE'}
+                                </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                                <span className="text-muted">Max slippage</span>
+                                <span style={{ display: 'flex', gap: 4 }}>
+                                    {SLIPPAGE_OPTIONS.map(p => (
+                                        <button key={p} type="button"
+                                            className={`btn ${slippagePct === p ? 'btn-primary' : 'btn-secondary'}`}
+                                            style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                                            onClick={() => setSlippagePct(p)}>
+                                            {p}%
+                                        </button>
+                                    ))}
                                 </span>
                             </div>
                             {quote.price > 0 && (

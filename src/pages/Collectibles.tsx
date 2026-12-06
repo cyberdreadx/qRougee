@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Gem, Loader, RefreshCw, X } from 'lucide-react';
 import { useRougeChain } from '../hooks/useRougeChain';
 import { useWallet } from '../hooks/useWallet';
+import { collectibleMintOpts } from '../utils/artLock';
 import { useNftTracks } from '../hooks/useNftTracks';
 import { getApiBase } from '../config/network';
 import * as ext from '../utils/extensionSigner';
@@ -24,6 +25,8 @@ interface Collectible {
     max_supply?: number;
     mint_price?: number;
     public_mint?: boolean;
+    /** Creator paused minting (nft_freeze_collection). */
+    frozen?: boolean;
 }
 
 export default function Collectibles() {
@@ -55,6 +58,7 @@ export default function Collectibles() {
                     max_supply: c.max_supply != null ? Number(c.max_supply) : undefined,
                     mint_price: c.mint_price != null ? Number(c.mint_price) : undefined,
                     public_mint: Boolean(c.public_mint),
+                    frozen: Boolean(c.frozen),
                 }));
             setCols(mintable);
         } catch {
@@ -78,12 +82,8 @@ export default function Collectibles() {
         setMsg(null);
         try {
             const title = titleOf(c);
-            const mintOpts = {
-                collectionId: c.collection_id,
-                name: `${title} — Collectible #${c.minted + 1}`,
-                metadataUri: coverOf(c),
-                attributes: { type: 'album_cover_collectible' },
-            };
+            // Art lock: always the collection's own cover, never other art.
+            const mintOpts = collectibleMintOpts(c, `${title} — Collectible #${c.minted + 1}`);
             const res = isExtensionWallet
                 ? await ext.nftMint(publicKey, mintOpts)
                 : await rc.nft.mint(walletKeys, mintOpts);
@@ -178,11 +178,11 @@ export default function Collectibles() {
                                 </span>
                                 <button
                                     className="btn btn-primary"
-                                    disabled={busy || !canMint || out}
+                                    disabled={busy || !canMint || out || c.frozen}
                                     onClick={() => onMint(c)}
                                 >
                                     {busy ? <Loader size={14} className="spin" /> : <Gem size={14} />}{' '}
-                                    {out ? 'Sold out' : c.mint_price != null ? `Mint · ${c.mint_price} XRGE` : 'Mint'}
+                                    {out ? 'Sold out' : c.frozen ? 'Minting paused' : c.mint_price != null ? `Mint · ${c.mint_price} XRGE` : 'Mint'}
                                 </button>
                             </div>
                         );

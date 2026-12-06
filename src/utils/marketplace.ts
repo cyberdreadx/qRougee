@@ -22,6 +22,7 @@ import { xrgeToQuanta, quantaToXrge } from '@rougechain/sdk';
 import type { RougeChain, WalletKeys } from '@rougechain/sdk';
 import { getMarketplaceAddress } from '../config/marketplace';
 import * as ext from './extensionSigner';
+import { safeQuanta, toQuanta } from './chainNumbers';
 
 /**
  * Who signs a marketplace write. A local wallet signs via the SDK; an extension
@@ -97,11 +98,14 @@ export async function listNft(
     collection: string, tokenId: number, priceXrge: string | number,
 ): Promise<void> {
     const market = marketOrThrow();
+    // Quanta, exact: a number while it fits, a bigint above ~9,007,199 XRGE.
+    // (SDK 1.12 couldn't serialize bigint at all, so every built-in-wallet
+    // listing failed; Number() on the extension path rounded big prices.)
+    const price = safeQuanta(xrgeToQuanta(priceXrge), 'price');
     if (signer.isExtension) {
         // 1) register — price must be a JSON integer (quanta) in the signed args
-        const priceQuanta = Number(xrgeToQuanta(priceXrge));
         const listed = await ext.contractCall(signer.publicKey, market, 'list', {
-            collection, token_id: tokenId, price: priceQuanta,
+            collection, token_id: tokenId, price,
         });
         if (!listed.success) throw new Error(listed.error || 'Could not create listing');
         // 2) escrow the NFT into the contract (no price → not a sale, no royalty)
@@ -112,7 +116,6 @@ export async function listNft(
         return;
     }
     const wallet = signer.walletKeys as WalletKeys;
-    const price = xrgeToQuanta(priceXrge); // quanta (bigint)
     // 1) register the listing — caller must own the NFT
     const listed = await rc.contracts.game(market, wallet).call('list', {
         collection, token_id: tokenId, price,
@@ -132,7 +135,9 @@ export async function buyListing(rc: RougeChain, signer: MarketSigner, listing: 
         throw new Error('This listing is not available to buy');
     }
     if (listing.price == null) throw new Error('Listing has no price');
-    const attach = { symbol: 'XRGE', amount: Number(listing.price) };
+    // The listing price comes back exact (losslessFetch keeps big u64s as
+    // strings); attach exactly that, or the contract rejects the payment.
+    const attach = { symbol: 'XRGE', amount: safeQuanta(toQuanta(listing.price, 'price'), 'price') };
     if (signer.isExtension) {
         const r = await ext.contractCall(signer.publicKey, market, 'buy', { listing: listing.listing }, { attach });
         if (!r.success) throw new Error(r.error || 'Purchase failed');
@@ -141,7 +146,7 @@ export async function buyListing(rc: RougeChain, signer: MarketSigner, listing: 
     const res = await rc.contracts.game(market, signer.walletKeys as WalletKeys).call(
         'buy',
         { listing: listing.listing },
-        { attach: { symbol: 'XRGE', amount: listing.price } },
+        { attach },
     );
     if (!res.success) throw new Error(res.error || 'Purchase failed');
 }

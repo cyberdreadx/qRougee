@@ -18,6 +18,8 @@ import { getMarketplaceAddress } from '../config/marketplace';
 import { findListingForNft, listNft, buyListing, cancelListing, formatPriceXrge, type Listing } from '../utils/marketplace';
 import { getMarketplaceSales, salesForCollections, saleStats, enrichSale, type Sale } from '../utils/marketplaceActivity';
 import type { TrackStats, SocialComment } from '@rougechain/sdk';
+import { parseWholeAmount } from '../utils/chainNumbers';
+import { collectibleMintOpts } from '../utils/artLock';
 
 // Attribute keys that are app plumbing (media URLs, hashes, waveform data) or
 // are already surfaced in their own sections — keep them out of the Traits grid.
@@ -72,6 +74,7 @@ export default function TrackDetail() {
     const [comments, setComments] = useState<SocialComment[]>([]);
     const [commentBody, setCommentBody] = useState('');
     const [commentLoading, setCommentLoading] = useState(false);
+    const [commentError, alertComment] = useState<string | null>(null);
     const [likeLoading, setLikeLoading] = useState(false);
     const [tipAmount, setTipAmount] = useState('');
     const [tipOpen, setTipOpen] = useState(false);
@@ -105,7 +108,7 @@ export default function TrackDetail() {
         collection_id: string; mint_price?: number; public_mint?: boolean;
         minted: number; max_supply?: number;
         token_gate_symbol?: string; token_gate_amount?: number; discount_pct?: number;
-        image?: string;
+        image?: string; frozen?: boolean;
     } | null>(null);
     const [collectibleMinting, setCollectibleMinting] = useState(false);
     const [collectibleMintResult, setCollectibleMintResult] = useState<string | null>(null);
@@ -128,7 +131,12 @@ export default function TrackDetail() {
     const [listPrice, setListPrice] = useState('');
     const [sellerAddr, setSellerAddr] = useState('');
     const [marketBusy, setMarketBusy] = useState(false);
-    const [marketMsg, setMarketMsg] = useState<string | null>(null);
+    const [marketMsg, setMarketMsgText] = useState<string | null>(null);
+    const [marketOk, setMarketOk] = useState(false);
+    // Explicit success/error state (colour used to be guessed from the words).
+    const setMarketMsg = (text: string | null, ok = false) => { setMarketMsgText(text); setMarketOk(ok); };
+    const [creatorMsg, setCreatorMsg] = useState<string | null>(null);
+    const [pauseLoading, setPauseLoading] = useState(false);
 
     // Sales history for this track's NFTs (master + collectible), from contract events.
     const [sales, setSales] = useState<Sale[]>([]);
@@ -190,8 +198,10 @@ export default function TrackDetail() {
                 if (!listRes.ok) return;
                 const data = await listRes.json();
                 const cols = data?.collections ?? (Array.isArray(data) ? data : []);
-                const col = cols.find((c: { symbol?: string; collection_id?: string }) =>
-                    c.symbol === wantSym && String(c.collection_id || '').startsWith(prefix),
+                // Same symbol, same id prefix AND the same creator as the master.
+                const col = cols.find((c: { symbol?: string; collection_id?: string; creator?: string }) =>
+                    c.symbol === wantSym && String(c.collection_id || '').startsWith(prefix) &&
+                    (!master?.creator || c.creator === master.creator),
                 );
                 // The node returns the mint count as `minted` (sometimes null) — normalize it.
                 if (!cancelled && col && col.public_mint) {
@@ -211,12 +221,12 @@ export default function TrackDetail() {
         setCollectibleMinting(true);
         setCollectibleMintResult(null);
         try {
-            const mintOpts = {
-                collectionId: collectibleCol.collection_id,
-                name: `${track!.title} — Collectible #${collectibleCol.minted + 1}`,
-                metadataUri: track!.coverUrl,
-                attributes: { type: 'album_cover_collectible', trackId: id },
-            };
+            // Art lock: always the collection's own cover, never other art.
+            const mintOpts = collectibleMintOpts(
+                collectibleCol,
+                `${track!.title} — Collectible #${collectibleCol.minted + 1}`,
+                { trackId: id },
+            );
             const res = isExtensionWallet
                 ? await ext.nftMint(walletKeys.publicKey, mintOpts)
                 : await rc.nft.mint(walletKeys, mintOpts);
@@ -234,6 +244,28 @@ export default function TrackDetail() {
 
     const isCreator = !!(walletKeys && track?.creator && walletKeys.publicKey === track.creator);
     const isOwner = !!(walletKeys && track?.owner && walletKeys.publicKey === track.owner);
+
+    // Creator: pause / resume collectible minting (nft_freeze_collection).
+    const handleTogglePause = async () => {
+        if (!walletKeys || !collectibleCol || pauseLoading) return;
+        const frozen = !collectibleCol.frozen;
+        setPauseLoading(true);
+        setCollectibleMintResult(null);
+        try {
+            const res = isExtensionWallet
+                ? await ext.nftFreezeCollection(walletKeys.publicKey, collectibleCol.collection_id, frozen)
+                : await rc.nft.freezeCollection(walletKeys, { collectionId: collectibleCol.collection_id, frozen });
+            if (res.success) {
+                setCollectibleCol(prev => prev ? { ...prev, frozen } : prev);
+                setCollectibleMintResult(frozen ? 'Minting paused.' : 'Minting resumed.');
+            } else {
+                setCollectibleMintResult(res.error || 'Could not change minting');
+            }
+        } catch (e) {
+            setCollectibleMintResult(e instanceof Error ? e.message : 'Could not change minting');
+        }
+        setPauseLoading(false);
+    };
 
     // ── Marketplace ───────────────────────────────────────────────
     // Contract calls are signed by either a local wallet (via the SDK) or the
@@ -265,7 +297,7 @@ export default function TrackDetail() {
         setMarketBusy(true); setMarketMsg(null);
         try {
             await listNft(rc, marketSigner!, track.collectionId, Number(track.tokenId.replace('tok_', '')), listPrice);
-            setMarketMsg('Listed! It may take a moment to confirm on-chain.');
+            setMarketMsg('Listed! It may take a moment to confirm on-chain.', true);
             setListPrice('');
             await loadListing();
         } catch (e) { setMarketMsg(e instanceof Error ? e.message : 'Listing failed'); }
@@ -277,7 +309,7 @@ export default function TrackDetail() {
         setMarketBusy(true); setMarketMsg(null);
         try {
             await buyListing(rc, marketSigner!, listing);
-            setMarketMsg('Purchased! The NFT is now in your wallet.');
+            setMarketMsg('Purchased! The NFT is now in your wallet.', true);
             await loadListing();
             refetchTracks();
         } catch (e) { setMarketMsg(e instanceof Error ? e.message : 'Purchase failed'); }
@@ -289,7 +321,7 @@ export default function TrackDetail() {
         setMarketBusy(true); setMarketMsg(null);
         try {
             await cancelListing(rc, marketSigner!, listing.listing);
-            setMarketMsg('Listing cancelled.');
+            setMarketMsg('Listing cancelled.', true);
             await loadListing();
         } catch (e) { setMarketMsg(e instanceof Error ? e.message : 'Cancel failed'); }
         setMarketBusy(false);
@@ -328,8 +360,9 @@ export default function TrackDetail() {
             const res = isExtensionWallet
                 ? await ext.socialHideTrack(walletKeys.publicKey, id, !isHidden)
                 : await rc.social.hideTrack(walletKeys, id, !isHidden);
-            if (res.success) setIsHidden(!isHidden);
-        } catch { /* ignore */ }
+            if (res.success) { setIsHidden(!isHidden); setCreatorMsg(null); }
+            else setCreatorMsg(res.error || 'Could not change visibility');
+        } catch (e) { setCreatorMsg(e instanceof Error ? e.message : 'Could not change visibility'); }
         setHideLoading(false);
     };
 
@@ -343,8 +376,10 @@ export default function TrackDetail() {
                 : await rc.nft.burn(walletKeys, { collectionId: track.collectionId, tokenId: Number(tokenIdNum) });
             if (res.success) {
                 navigate('/');
+            } else {
+                setCreatorMsg(res.error || 'Burn failed');
             }
-        } catch { /* ignore */ }
+        } catch (e) { setCreatorMsg(e instanceof Error ? e.message : 'Burn failed'); }
         setBurnLoading(false);
         setBurnConfirmOpen(false);
     };
@@ -376,8 +411,10 @@ export default function TrackDetail() {
 
     const handleDistribute = async () => {
         if (!walletKeys || !track?.royaltyPayees?.length || distributeLoading) return;
-        const total = parseFloat(distributeAmount);
-        if (isNaN(total) || total <= 0) { setDistributeResult('Enter an amount to distribute'); return; }
+        let total: number;
+        try { total = parseWholeAmount(distributeAmount, 'XRGE'); } catch (e) {
+            setDistributeResult(e instanceof Error ? e.message : 'Enter an amount to distribute'); return;
+        }
         setDistributeLoading(true);
         setDistributeResult(null);
         const payees = track.royaltyPayees;
@@ -452,8 +489,11 @@ export default function TrackDetail() {
                 setComments(prev => [...prev, posted]);
                 setCommentBody('');
                 setStats(prev => ({ ...prev, commentCount: prev.commentCount + 1 }));
+                alertComment(null);
+            } else {
+                alertComment(res.error || 'Could not post the comment');
             }
-        } catch { /* ignore */ }
+        } catch (e) { alertComment(e instanceof Error ? e.message : 'Could not post the comment'); }
         setCommentLoading(false);
     };
 
@@ -466,14 +506,19 @@ export default function TrackDetail() {
             if (res.success) {
                 setComments(prev => prev.filter(c => c.id !== commentId));
                 setStats(prev => ({ ...prev, commentCount: Math.max(0, prev.commentCount - 1) }));
+            } else {
+                alertComment(res.error || 'Could not delete the comment');
             }
-        } catch { /* ignore */ }
+        } catch (e) { alertComment(e instanceof Error ? e.message : 'Could not delete the comment'); }
     };
 
     const handleTip = async () => {
         if (!walletKeys || !track?.owner || tipLoading) return;
-        const amt = parseFloat(tipAmount);
-        if (isNaN(amt) || amt <= 0) return;
+        let amt: number;
+        try { amt = parseWholeAmount(tipAmount, 'XRGE'); } catch (e) {
+            setTipResult(e instanceof Error ? e.message : 'Enter an amount');
+            return;
+        }
         setTipLoading(true);
         setTipResult(null);
         try {
@@ -610,6 +655,10 @@ export default function TrackDetail() {
                                 </button>
                             </div>
                         </div>
+                    )}
+
+                    {creatorMsg && (
+                        <p className="text-xs" role="alert" style={{ color: '#dc2626', marginTop: 8 }}>{creatorMsg}</p>
                     )}
 
                     {/* Owner: sell / transfer (declares a sale price so the chain pays royalties) */}
@@ -1025,7 +1074,9 @@ export default function TrackDetail() {
                             </div>
                         )}
                     </div>
-                    {(!collectibleCol.max_supply || collectibleCol.minted < collectibleCol.max_supply) ? (
+                    {collectibleCol.frozen ? (
+                        <p className="text-sm text-muted" style={{ textAlign: 'center' }}>Minting is paused by the artist.</p>
+                    ) : (!collectibleCol.max_supply || collectibleCol.minted < collectibleCol.max_supply) ? (
                         <button
                             className="btn btn-primary"
                             onClick={handleCollectibleMint}
@@ -1039,10 +1090,16 @@ export default function TrackDetail() {
                     ) : (
                         <p className="text-sm text-muted" style={{ textAlign: 'center' }}>Sold out!</p>
                     )}
+                    {isCreator && (
+                        <button className="btn btn-secondary" onClick={handleTogglePause} disabled={pauseLoading}
+                            style={{ width: '100%', marginTop: 8 }}>
+                            {pauseLoading ? 'Working…' : collectibleCol.frozen ? 'Resume minting' : 'Pause minting'}
+                        </button>
+                    )}
                     {collectibleMintResult && (
-                        <p className="text-xs" style={{
+                        <p className="text-xs" role="status" style={{
                             marginTop: 8, textAlign: 'center',
-                            color: collectibleMintResult.includes('success') ? '#16a34a' : '#dc2626',
+                            color: /^(Minted|Minting (paused|resumed))/.test(collectibleMintResult) ? '#16a34a' : '#dc2626',
                         }}>
                             {collectibleMintResult}
                         </p>
@@ -1116,7 +1173,7 @@ export default function TrackDetail() {
                     {marketMsg && (
                         <p className="text-xs" style={{
                             marginTop: 8, textAlign: 'center',
-                            color: /fail|error|not |need|enter/i.test(marketMsg) ? '#dc2626' : '#16a34a',
+                            color: marketOk ? '#16a34a' : '#dc2626',
                         }}>
                             {marketMsg}
                         </p>
@@ -1211,6 +1268,9 @@ export default function TrackDetail() {
                     </div>
                 )}
 
+                {commentError && (
+                    <p className="text-xs" role="alert" style={{ color: '#dc2626', marginBottom: 12 }}>{commentError}</p>
+                )}
                 {comments.length === 0 ? (
                     <p className="text-sm text-muted">No comments yet. Be the first!</p>
                 ) : (

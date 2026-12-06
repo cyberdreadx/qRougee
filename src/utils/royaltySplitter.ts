@@ -11,6 +11,10 @@
 // The math mirrors contracts/royalty_splitter (integer quanta, single-hop,
 // conserving): each payee gets floor(balance * weight / total); dust stays.
 
+import { generateNonce, predictContractAddress, type RougeChain } from '@rougechain/sdk';
+import * as ext from './extensionSigner';
+import type { MarketSigner } from './marketplace';
+
 export interface Payee {
   /** Recipient public key / address exactly as it keys the on-chain ledger. */
   address: string;
@@ -106,42 +110,47 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Compile + deploy a splitter for `payees`. Returns the deployed contract
- * address — use it as the NFT `royaltyRecipient`. Deploy is node-signed (no
- * wallet signature needed).
+ * Compile + deploy a splitter for `payees`, signed by the creator's wallet
+ * (POST /v2/contract/publish; costs the 10 XRGE deploy fee). Returns the
+ * contract address — use it as the NFT `royaltyRecipient`.
+ *
+ * The old unsigned, node-signed /v2/contract/deploy returns 410 Gone since
+ * GAME_READY, which made every splitter deploy fail.
  */
 export async function deploySplitter(
-  apiBase: string,
-  deployer: string,
+  rc: RougeChain,
+  signer: MarketSigner,
   payees: Payee[],
-  nonce = Math.floor(Date.now() / 1000),
 ): Promise<{ address: string; wasmSize: number }> {
   const wasm = await compileWat(buildSplitterWat(payees));
-  const res = await fetch(`${apiBase}/v2/contract/deploy`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ wasm: toBase64(wasm), deployer, nonce }),
-  });
-  const json = await res.json();
-  if (!res.ok || !json.address) throw new Error(json.error || 'contract deploy failed');
-  return { address: json.address as string, wasmSize: wasm.length };
+  const nonce = generateNonce();
+  const predicted = predictContractAddress(signer.publicKey, nonce, wasm);
+  if (signer.isExtension) {
+    const r = await ext.contractPublish(signer.publicKey, toBase64(wasm), nonce);
+    if (!r.success) throw new Error(r.error || 'contract deploy failed');
+    return { address: r.address || predicted, wasmSize: wasm.length };
+  }
+  if (!signer.walletKeys) throw new Error('Connect a wallet to deploy the splitter');
+  const r = await rc.contracts.publish(signer.walletKeys, wasm, { nonce });
+  if (!r.success) throw new Error(r.error || 'contract deploy failed');
+  return { address: r.address || r.predictedAddress || predicted, wasmSize: wasm.length };
 }
 
 /**
- * Trigger a payout: call `split` on a deployed splitter, distributing its
- * accrued XRGE balance to the baked-in payees on-chain.
+ * Trigger a payout: a signed call to `split` on a deployed splitter
+ * (POST /v2/contract/execute), distributing its XRGE balance to the baked-in
+ * payees. Anyone may call it; the caller pays the gas.
  */
 export async function distribute(
-  apiBase: string,
+  rc: RougeChain,
+  signer: MarketSigner,
   contractAddr: string,
-  caller: string,
-): Promise<{ success: boolean; gasUsed?: number; error?: string }> {
-  const res = await fetch(`${apiBase}/v2/contract/call`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ contractAddr, method: 'split', caller, args: {} }),
-  });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error || 'split call failed');
-  return { success: !!json.success, gasUsed: json.gasUsed, error: json.error };
+): Promise<{ success: boolean; error?: string }> {
+  if (signer.isExtension) {
+    const r = await ext.contractCall(signer.publicKey, contractAddr, 'split', {});
+    return { success: r.success, error: r.error };
+  }
+  if (!signer.walletKeys) throw new Error('Connect a wallet to distribute');
+  const r = await rc.contracts.execute(signer.walletKeys, contractAddr, 'split', {});
+  return { success: r.success, error: r.error };
 }
