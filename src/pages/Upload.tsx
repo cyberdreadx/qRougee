@@ -14,6 +14,8 @@ import { analyzeAudio } from '../utils/audioAnalysis';
 import WaveformPreview from '../components/WaveformPreview';
 import { useNftTracks } from '../hooks/useNftTracks';
 import * as ext from '../utils/extensionSigner';
+import { lockedEditionActive, coverToLockedImage, sha256Hex, collectibleArtAttributes, LOCKED_DEFAULT_MAX_SUPPLY, LOCKED_IMAGE_MAX_BYTES } from '../utils/lockedEdition';
+import { COLLECTIBLE_TYPE } from '../utils/artLock';
 
 interface MintForm {
     title: string;
@@ -122,6 +124,20 @@ export default function UploadPage() {
     const [step, setStep] = useState(0);
     const [form, setForm] = useState<MintForm>({ ...DEFAULT_FORM });
     const [coverFile, setCoverFile] = useState<File | null>(null);
+    // Does this network enforce native locked editions (LOCKED_EDITION)?
+    const [nativeLock, setNativeLock] = useState(false);
+    useEffect(() => { lockedEditionActive(rc).then(setNativeLock); }, [rc]);
+    // The exact on-chain image the creator will sign, shown before minting.
+    const [lockedPreview, setLockedPreview] = useState<{ uri: string; bytes: number } | null>(null);
+    const [lockedPreviewError, setLockedPreviewError] = useState<string | null>(null);
+    useEffect(() => {
+        let cancelled = false;
+        if (!nativeLock || !coverFile || !form.collectibleEnabled) { setLockedPreview(null); setLockedPreviewError(null); return; }
+        coverToLockedImage(coverFile)
+            .then(uri => { if (!cancelled) { setLockedPreview({ uri, bytes: new TextEncoder().encode(uri).length }); setLockedPreviewError(null); } })
+            .catch(e => { if (!cancelled) { setLockedPreview(null); setLockedPreviewError(e instanceof Error ? e.message : String(e)); } });
+        return () => { cancelled = true; };
+    }, [nativeLock, coverFile, form.collectibleEnabled]);
     // base64 mirror of the cover, kept so a saved/auto-saved draft retains the artwork
     const [coverDataUrl, setCoverDataUrl] = useState<string>('');
     const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -344,6 +360,7 @@ export default function UploadPage() {
 
             let audioIpfsUrl = '';
             let coverIpfsUrl = '';
+            let coverIpfsUri = '';
 
             // Short-lived, pin-only upload key from the site's server (one
             // wallet signature); the master Pinata key never reaches the browser.
@@ -365,6 +382,7 @@ export default function UploadPage() {
                 if (coverFile) {
                     const ext = coverFile.name.split('.').pop() || 'png';
                     coverIpfsUrl = folder.fileUrl(`cover.${ext}`);
+                    coverIpfsUri = folder.ipfsUri(`cover.${ext}`);
                 }
             }
 
@@ -532,14 +550,34 @@ export default function UploadPage() {
                 setMintStep('Creating collectible collection...');
                 try {
                     const colSymbol = `${baseCollectionSym}COL`;
+                    // Native locked edition where the node supports it: the node
+                    // itself copies this cover into every mint, so nobody can mint
+                    // other art into the collection from any app. It needs the art
+                    // inline (≤32 KB) and an edition size. Elsewhere (mainnet for
+                    // now) the app-side art lock in artLock.ts applies.
+                    const locked = !!coverFile && await lockedEditionActive(rc);
+                    const lockedImage = locked ? (lockedPreview?.uri ?? await coverToLockedImage(coverFile!)) : undefined;
+                    const originalSha256 = locked ? await sha256Hex(coverFile!) : undefined;
                     const colOpts = {
                         symbol: colSymbol,
                         name: `${form.title} — Collectible`,
-                        maxSupply: form.collectibleMaxSupply > 0 ? form.collectibleMaxSupply : undefined,
+                        maxSupply: form.collectibleMaxSupply > 0
+                            ? form.collectibleMaxSupply
+                            : locked ? LOCKED_DEFAULT_MAX_SUPPLY : undefined,
                         royaltyBps: secondaryRoyaltyBps,
                         royaltyRecipient,
                         description: `Collectible album cover for "${form.title}" by ${form.artist}`,
-                        image: coverIpfsUrl || undefined,
+                        image: lockedImage ?? (coverIpfsUrl || undefined),
+                        ...(locked ? {
+                            lockedArt: true,
+                            // The on-chain image is the canonical art. The full-size
+                            // cover stays on IPFS, committed by link + sha256 so it
+                            // can't be swapped and anyone can verify it.
+                            artAttributes: collectibleArtAttributes({
+                                type: COLLECTIBLE_TYPE, track: form.title, artist: form.artist,
+                                originalUri: coverIpfsUri || undefined, originalSha256, originalUrl: coverIpfsUrl || undefined,
+                            }),
+                        } : {}),
                         publicMint: true,
                         mintPrice: form.collectibleMintPrice,
                         tokenGateSymbol: form.collectibleTokenGate ? tokenSymbol : undefined,
@@ -1308,8 +1346,29 @@ export default function UploadPage() {
                                         onChange={e => setForm({ ...form, collectibleMaxSupply: Math.max(0, parseInt(e.target.value) || 0) })}
                                         min={0} />
                                     <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                        Maximum number of collectible mints. Set 0 for unlimited.
+                                        Maximum number of collectible mints. Set 0 for unlimited{nativeLock ? ` (an on-chain locked edition needs a cap, so 0 means ${LOCKED_DEFAULT_MAX_SUPPLY.toLocaleString()})` : ''}.
                                     </p>
+                                    <p className="text-xs" style={{ marginTop: 4, color: nativeLock ? '#4ade80' : undefined }}>
+                                        {nativeLock
+                                            ? (coverFile
+                                                ? 'Locked on chain: every mint is a copy of your cover, enforced by the network.'
+                                                : 'Add cover art to lock the edition on chain.')
+                                            : 'Every mint is a copy of your cover (enforced by qRougee; on-chain locking is not live on this network yet).'}
+                                    </p>
+                                    {lockedPreview && (
+                                        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 8 }}>
+                                            <img src={lockedPreview.uri} alt="On-chain version of your cover"
+                                                style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} />
+                                            <p className="text-xs text-muted" style={{ margin: 0 }}>
+                                                This is the exact image stored on chain forever
+                                                ({(lockedPreview.bytes / 1024).toFixed(1)} of {LOCKED_IMAGE_MAX_BYTES / 1024} KB).
+                                                Your full-size cover is kept on IPFS, linked and fingerprinted (sha256) in the edition.
+                                            </p>
+                                        </div>
+                                    )}
+                                    {lockedPreviewError && (
+                                        <p className="text-xs" role="alert" style={{ color: '#f87171', marginTop: 4 }}>{lockedPreviewError}</p>
+                                    )}
                                 </div>
 
                                 <div className="form-group">

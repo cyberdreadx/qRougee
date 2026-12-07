@@ -163,7 +163,7 @@ export async function pinFolder(
     files: { path: string; file: File }[],
     keyvalues: Record<string, string> | undefined,
     headers: PinAuth,
-): Promise<{ cid: string; url: string; fileUrl: (path: string) => string }> {
+): Promise<{ cid: string; url: string; fileUrl: (path: string) => string; ipfsUri: (path: string) => string }> {
     const body = new FormData();
 
     // The folder name becomes a path segment in the IPFS retrieval URL, so it must be URL-safe.
@@ -210,5 +210,7 @@ export async function pinFolder(
         cid,
         url: baseUrl,
         fileUrl: (path: string) => `${baseUrl}/${path}`,
+        /** Gateway-independent ipfs:// URI of a file in the folder. */
+        ipfsUri: (path: string) => `ipfs://${cid}/${safeFolder}/${path}`,
     };
 }

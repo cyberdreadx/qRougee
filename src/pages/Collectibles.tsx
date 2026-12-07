@@ -27,6 +27,10 @@ interface Collectible {
     public_mint?: boolean;
     /** Creator paused minting (nft_freeze_collection). */
     frozen?: boolean;
+    /** Native locked edition: the node copies the art into every mint. */
+    locked_art?: boolean;
+    /** Full-size original of a locked edition (committed link), when set. */
+    original_url?: string;
 }
 
 export default function Collectibles() {
@@ -59,6 +63,8 @@ export default function Collectibles() {
                     mint_price: c.mint_price != null ? Number(c.mint_price) : undefined,
                     public_mint: Boolean(c.public_mint),
                     frozen: Boolean(c.frozen),
+                    locked_art: Boolean(c.locked_art),
+                    original_url: ((c.art_attributes as Record<string, unknown> | null)?.coverUrl as string) || undefined,
                 }));
             setCols(mintable);
         } catch {
@@ -72,7 +78,8 @@ export default function Collectibles() {
 
     const trackFor = (c: Collectible) => tracks.find((t) => t.creator === c.creator && c.name.startsWith(t.title));
     const titleOf = (c: Collectible) => trackFor(c)?.title || c.name;
-    const coverOf = (c: Collectible) => trackFor(c)?.coverUrl || c.image || '';
+    // Full-size original when known; the on-chain image is the fallback.
+    const coverOf = (c: Collectible) => trackFor(c)?.coverUrl || c.original_url || c.image || '';
     const soldOut = (c: Collectible) => c.max_supply != null && c.minted >= c.max_supply;
     const canMint = Boolean(walletKeys);
 
@@ -173,6 +180,11 @@ export default function Collectibles() {
                                         {c.minted}{c.max_supply != null ? ` / ${c.max_supply}` : ''} minted
                                     </div>
                                 </div>
+                                {c.locked_art && (
+                                    <span className="badge" title="Every mint is a copy of this cover, enforced by the network" style={{ alignSelf: 'flex-start' }}>
+                                        🔒 Locked on chain
+                                    </span>
+                                )}
                                 <span className="badge" style={{ alignSelf: 'flex-start' }}>
                                     {c.mint_price != null ? `${c.mint_price} XRGE` : 'Free'}
                                 </span>

@@ -108,7 +108,7 @@ export default function TrackDetail() {
         collection_id: string; mint_price?: number; public_mint?: boolean;
         minted: number; max_supply?: number;
         token_gate_symbol?: string; token_gate_amount?: number; discount_pct?: number;
-        image?: string; frozen?: boolean;
+        image?: string; frozen?: boolean; locked_art?: boolean;
     } | null>(null);
     const [collectibleMinting, setCollectibleMinting] = useState(false);
     const [collectibleMintResult, setCollectibleMintResult] = useState<string | null>(null);
@@ -1060,6 +1060,12 @@ export default function TrackDetail() {
                         <div className="chain-info-row">
                             <span className="chain-info-label">Price</span>
                             <span className="chain-info-value">{collectibleCol.mint_price ?? 0} XRGE</span>
+                        </div>
+                        <div className="chain-info-row">
+                            <span className="chain-info-label">Art</span>
+                            <span className="chain-info-value">
+                                {collectibleCol.locked_art ? '🔒 Locked on chain (every mint is this cover)' : 'Cover only (enforced by qRougee)'}
+                            </span>
                         </div>
                         {collectibleCol.token_gate_symbol && (
                             <div className="chain-info-row">
