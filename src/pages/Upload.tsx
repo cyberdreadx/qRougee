@@ -14,6 +14,8 @@ import { analyzeAudio } from '../utils/audioAnalysis';
 import WaveformPreview from '../components/WaveformPreview';
 import { useNftTracks } from '../hooks/useNftTracks';
 import * as ext from '../utils/extensionSigner';
+import { lockedEditionActive, coverToLockedImage, LOCKED_DEFAULT_MAX_SUPPLY } from '../utils/lockedEdition';
+import { COLLECTIBLE_TYPE } from '../utils/artLock';
 
 interface MintForm {
     title: string;
@@ -122,6 +124,9 @@ export default function UploadPage() {
     const [step, setStep] = useState(0);
     const [form, setForm] = useState<MintForm>({ ...DEFAULT_FORM });
     const [coverFile, setCoverFile] = useState<File | null>(null);
+    // Does this network enforce native locked editions (LOCKED_EDITION)?
+    const [nativeLock, setNativeLock] = useState(false);
+    useEffect(() => { lockedEditionActive(rc).then(setNativeLock); }, [rc]);
     // base64 mirror of the cover, kept so a saved/auto-saved draft retains the artwork
     const [coverDataUrl, setCoverDataUrl] = useState<string>('');
     const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -532,14 +537,28 @@ export default function UploadPage() {
                 setMintStep('Creating collectible collection...');
                 try {
                     const colSymbol = `${baseCollectionSym}COL`;
+                    // Native locked edition where the node supports it: the node
+                    // itself copies this cover into every mint, so nobody can mint
+                    // other art into the collection from any app. It needs the art
+                    // inline (≤32 KB) and an edition size. Elsewhere (mainnet for
+                    // now) the app-side art lock in artLock.ts applies.
+                    const locked = !!coverFile && await lockedEditionActive(rc);
+                    const lockedImage = locked ? await coverToLockedImage(coverFile!) : undefined;
                     const colOpts = {
                         symbol: colSymbol,
                         name: `${form.title} — Collectible`,
-                        maxSupply: form.collectibleMaxSupply > 0 ? form.collectibleMaxSupply : undefined,
+                        maxSupply: form.collectibleMaxSupply > 0
+                            ? form.collectibleMaxSupply
+                            : locked ? LOCKED_DEFAULT_MAX_SUPPLY : undefined,
                         royaltyBps: secondaryRoyaltyBps,
                         royaltyRecipient,
                         description: `Collectible album cover for "${form.title}" by ${form.artist}`,
-                        image: coverIpfsUrl || undefined,
+                        image: lockedImage ?? (coverIpfsUrl || undefined),
+                        ...(locked ? {
+                            lockedArt: true,
+                            // Full-size cover stays on IPFS; every copy links to it.
+                            artAttributes: { type: COLLECTIBLE_TYPE, coverUrl: coverIpfsUrl, track: form.title, artist: form.artist },
+                        } : {}),
                         publicMint: true,
                         mintPrice: form.collectibleMintPrice,
                         tokenGateSymbol: form.collectibleTokenGate ? tokenSymbol : undefined,
@@ -1308,7 +1327,14 @@ export default function UploadPage() {
                                         onChange={e => setForm({ ...form, collectibleMaxSupply: Math.max(0, parseInt(e.target.value) || 0) })}
                                         min={0} />
                                     <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                        Maximum number of collectible mints. Set 0 for unlimited.
+                                        Maximum number of collectible mints. Set 0 for unlimited{nativeLock ? ` (an on-chain locked edition needs a cap, so 0 means ${LOCKED_DEFAULT_MAX_SUPPLY.toLocaleString()})` : ''}.
+                                    </p>
+                                    <p className="text-xs" style={{ marginTop: 4, color: nativeLock ? '#4ade80' : undefined }}>
+                                        {nativeLock
+                                            ? (coverFile
+                                                ? 'Locked on chain: every mint is a copy of your cover, enforced by the network.'
+                                                : 'Add cover art to lock the edition on chain.')
+                                            : 'Every mint is a copy of your cover (enforced by qRougee; on-chain locking is not live on this network yet).'}
                                     </p>
                                 </div>
 

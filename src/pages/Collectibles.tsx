@@ -27,6 +27,8 @@ interface Collectible {
     public_mint?: boolean;
     /** Creator paused minting (nft_freeze_collection). */
     frozen?: boolean;
+    /** Native locked edition: the node copies the art into every mint. */
+    locked_art?: boolean;
 }
 
 export default function Collectibles() {
@@ -59,6 +61,7 @@ export default function Collectibles() {
                     mint_price: c.mint_price != null ? Number(c.mint_price) : undefined,
                     public_mint: Boolean(c.public_mint),
                     frozen: Boolean(c.frozen),
+                    locked_art: Boolean(c.locked_art),
                 }));
             setCols(mintable);
         } catch {
@@ -173,6 +176,11 @@ export default function Collectibles() {
                                         {c.minted}{c.max_supply != null ? ` / ${c.max_supply}` : ''} minted
                                     </div>
                                 </div>
+                                {c.locked_art && (
+                                    <span className="badge" title="Every mint is a copy of this cover, enforced by the network" style={{ alignSelf: 'flex-start' }}>
+                                        🔒 Locked on chain
+                                    </span>
+                                )}
                                 <span className="badge" style={{ alignSelf: 'flex-start' }}>
                                     {c.mint_price != null ? `${c.mint_price} XRGE` : 'Free'}
                                 </span>

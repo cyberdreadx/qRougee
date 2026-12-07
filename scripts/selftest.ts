@@ -115,6 +115,25 @@ async function main() {
     check('fan fake track is dropped', !isGenuineToken({ creator: 'fan', metadata_uri: col.image, attributes: { type: 'album_cover_collectible', audioUrl: 'x' } }, col));
     check('collector mint uses the cover', collectibleMintOpts({ collection_id: 'c', image: col.image }, 'n').metadataUri === col.image);
 
+    // 6b. Native locked editions (SDK 1.17)
+    const lockedCol = { creator: 'artist', image: 'data:image/png;base64,iVBORw0KGgo=', public_mint: true, locked_art: true };
+    check('locked edition: any copy counts (node wrote the art)', isGenuineToken({ creator: 'fan', metadata_uri: lockedCol.image, attributes: {} }, lockedCol));
+    const lm = collectibleMintOpts({ collection_id: 'c', image: lockedCol.image, locked_art: true }, 'n');
+    check('locked edition: collector mint sends no art', lm.metadataUri === undefined && lm.attributes === undefined);
+    posts.length = 0;
+    const extMod = await import('../src/utils/extensionSigner');
+    await extMod.nftCreateCollection(w.publicKey, { symbol: 'EDCOL', name: 'Ed', maxSupply: 10, royaltyBps: 500, image: lockedCol.image, publicMint: true, lockedArt: true, artAttributes: { type: 'album_cover_collectible' } });
+    const cpost = posts.find(p => p.url.includes('/v2/nft/collection/create'));
+    const ctx = cpost ? JSON.parse(cpost.body) : null;
+    check('extension locked-edition create is signed with lockedArt', !!ctx && ctx.payload.lockedArt === true && verifyTransaction(ctx));
+    posts.length = 0;
+    await extMod.nftCreateCollection(w.publicKey, { symbol: 'PLAINCOL', name: 'P', royaltyBps: 500 });
+    const ppost = posts.find(p => p.url.includes('/v2/nft/collection/create'));
+    check('ordinary create carries no lockedArt field', !!ppost && !('lockedArt' in JSON.parse(ppost.body).payload) && !('artAttributes' in JSON.parse(ppost.body).payload));
+    posts.length = 0;
+    const sdkRes = await rc.nft.createCollection(keys, { symbol: 'EDCOL', name: 'Ed', maxSupply: 10, royaltyBps: 500, image: lockedCol.image, lockedArt: true, artAttributes: { type: 'album_cover_collectible' } }).catch(e => ({ success: false, error: String(e) }));
+    check('SDK accepts the locked-edition create', sdkRes.success === true, (sdkRes as { error?: string }).error);
+
     // 7. Upload auth (the server function's check)
     const pay = { type: UPLOAD_AUTH_TYPE, from: w.publicKey, timestamp: Date.now(), nonce: 'abcdef0123456789' };
     const signed = signTransaction(pay as never, w.privateKey, w.publicKey);

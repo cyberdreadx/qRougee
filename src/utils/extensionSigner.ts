@@ -260,6 +260,7 @@ export async function nftCreateCollection(
         description?: string; image?: string;
         publicMint?: boolean; mintPrice?: number;
         tokenGateSymbol?: string; tokenGateAmount?: number; discountPct?: number;
+        lockedArt?: boolean; artAttributes?: unknown;
     }
 ): Promise<ApiResult> {
     const payload: Payload = {
@@ -278,6 +279,9 @@ export async function nftCreateCollection(
         ...(opts.tokenGateSymbol ? { tokenGateSymbol: opts.tokenGateSymbol } : {}),
         ...(opts.tokenGateAmount != null ? { tokenGateAmount: opts.tokenGateAmount } : {}),
         ...(opts.discountPct != null ? { discountPct: opts.discountPct } : {}),
+        // Native locked edition (omitted when unset, like the SDK, so other signatures are unchanged).
+        ...(opts.lockedArt ? { lockedArt: true } : {}),
+        ...(opts.lockedArt && opts.artAttributes != null ? { artAttributes: opts.artAttributes } : {}),
         timestamp: Date.now(),
         nonce: generateNonce(),
     };
@@ -286,7 +290,7 @@ export async function nftCreateCollection(
 
 export async function nftMint(
     publicKey: string,
-    opts: { collectionId: string; name: string; metadataUri: string; attributes?: Record<string, unknown> }
+    opts: { collectionId: string; name: string; metadataUri?: string; attributes?: Record<string, unknown> }
 ): Promise<ApiResult> {
     const payload: Payload = {
         type: 'nft_mint',
@@ -294,7 +298,8 @@ export async function nftMint(
         collectionId: opts.collectionId,
         name: opts.name,
         fee: 5,
-        metadataUri: opts.metadataUri,
+        // Omitted for a native locked edition (the node writes the art).
+        ...(opts.metadataUri ? { metadataUri: opts.metadataUri } : {}),
         ...(opts.attributes ? { attributes: opts.attributes } : {}),
         timestamp: Date.now(),
         nonce: generateNonce(),
