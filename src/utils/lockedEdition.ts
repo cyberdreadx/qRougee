@@ -46,11 +46,17 @@ function blobToDataUri(file: Blob): Promise<string> {
 const utf8Len = (s: string) => new TextEncoder().encode(s).length;
 
 /**
- * Shrink cover art to an inline WebP/JPEG data URI under the node's cap
- * (ported from LATTICE's media.ts). Small images go on chain untouched; larger
- * ones step down size and quality until they fit.
+ * Shrink cover art to an inline data URI under the node's cap (ported from
+ * LATTICE's media.ts). The cap counts the whole data: string, so with base64 a
+ * raster file can be about 24 KB. SVG goes as plain text; small rasters go
+ * untouched; larger ones become WebP/JPEG, stepping down size and quality.
  */
 export async function coverToLockedImage(file: Blob, maxBytes = LOCKED_IMAGE_MAX_BYTES): Promise<string> {
+    // SVG goes on chain as plain text (no base64 overhead), sharp at any size.
+    if (file.type === 'image/svg+xml') {
+        const uri = 'data:image/svg+xml;utf8,' + encodeURIComponent(await file.text());
+        if (utf8Len(uri) <= maxBytes) return uri;
+    }
     if (/^image\/(gif|png|webp|jpeg)$/.test(file.type) && file.size * 1.37 + 40 < maxBytes) {
         const uri = await blobToDataUri(file);
         if (utf8Len(uri) <= maxBytes) return uri;
@@ -72,4 +78,26 @@ export async function coverToLockedImage(file: Blob, maxBytes = LOCKED_IMAGE_MAX
         }
     }
     throw new Error("Couldn't shrink the cover under the 32 KB on-chain limit.");
+}
+
+/** sha256 (hex) of a file, so the full-size original can be verified. */
+export async function sha256Hex(file: Blob): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * artAttributes for a qRougee collectible locked edition. The node commits them
+ * in chain state at creation, so the full-size original can't be swapped later
+ * and anyone can check the file against `original_sha256`.
+ */
+export function collectibleArtAttributes(o: {
+    type: string; track: string; artist: string;
+    originalUri?: string; originalSha256?: string; originalUrl?: string;
+}): Record<string, string> {
+    const a: Record<string, string> = { type: o.type, track: o.track, artist: o.artist };
+    if (o.originalUri) a.original_uri = o.originalUri;
+    if (o.originalSha256) a.original_sha256 = o.originalSha256;
+    if (o.originalUrl) a.coverUrl = o.originalUrl; // gateway link, for display
+    return a;
 }

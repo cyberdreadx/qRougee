@@ -58,6 +58,7 @@ async function main() {
     const { isGenuineToken, collectibleMintOpts } = await import('../src/utils/artLock');
     const { checkUploadAuth, UPLOAD_AUTH_TYPE } = await import('../src/utils/uploadAuth');
     const { deploySplitter } = await import('../src/utils/royaltySplitter');
+    const { collectibleArtAttributes, sha256Hex } = await import('../src/utils/lockedEdition');
 
     const w = Wallet.generate();
     const keys = { publicKey: w.publicKey, privateKey: w.privateKey };
@@ -133,6 +134,10 @@ async function main() {
     posts.length = 0;
     const sdkRes = await rc.nft.createCollection(keys, { symbol: 'EDCOL', name: 'Ed', maxSupply: 10, royaltyBps: 500, image: lockedCol.image, lockedArt: true, artAttributes: { type: 'album_cover_collectible' } }).catch(e => ({ success: false, error: String(e) }));
     check('SDK accepts the locked-edition create', sdkRes.success === true, (sdkRes as { error?: string }).error);
+
+    const attrs = collectibleArtAttributes({ type: 'album_cover_collectible', track: 'T', artist: 'A', originalUri: 'ipfs://cid/f/cover.png', originalSha256: await sha256Hex(new Blob(['abc'])), originalUrl: 'https://gw/ipfs/cid/f/cover.png' });
+    check('art attributes commit the original (uri + sha256)', attrs.original_uri === 'ipfs://cid/f/cover.png' && attrs.original_sha256 === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    check('art attributes fit the 4 KiB cap', new TextEncoder().encode(JSON.stringify(attrs)).length < 4096);
 
     // 7. Upload auth (the server function's check)
     const pay = { type: UPLOAD_AUTH_TYPE, from: w.publicKey, timestamp: Date.now(), nonce: 'abcdef0123456789' };
