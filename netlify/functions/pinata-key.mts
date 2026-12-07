@@ -42,8 +42,9 @@ export default async (req: Request): Promise<Response> => {
         body: JSON.stringify({
             keyName: `qrougee-upload-${check.from.slice(0, 12)}-${Date.now()}`,
             maxUses: MAX_USES,
+            // Pinata rejects `admin` alongside `endpoints` ("must not exist
+            // simultaneously"); listing endpoints alone makes a scoped key.
             permissions: {
-                admin: false,
                 endpoints: { pinning: { pinFileToIPFS: true, pinJSONToIPFS: true } },
             },
         }),
