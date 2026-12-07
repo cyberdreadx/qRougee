@@ -42,15 +42,19 @@ export default async (req: Request): Promise<Response> => {
         body: JSON.stringify({
             keyName: `qrougee-upload-${check.from.slice(0, 12)}-${Date.now()}`,
             maxUses: MAX_USES,
+            // Pinata rejects `admin` alongside `endpoints` ("must not exist
+            // simultaneously"); listing endpoints alone makes a scoped key.
             permissions: {
-                admin: false,
                 endpoints: { pinning: { pinFileToIPFS: true, pinJSONToIPFS: true } },
             },
         }),
     });
     if (!res.ok) {
-        console.error('Pinata key error', res.status, await res.text().catch(() => ''));
-        return json(502, { error: `Pinata refused to issue an upload key (${res.status}).` });
+        const detail = (await res.text().catch(() => '')).slice(0, 300);
+        console.error('Pinata key error', res.status, detail);
+        // Pinata's own reason (e.g. the master key lacks admin scope). It never
+        // contains the key itself, and without it a misconfiguration is a guess.
+        return json(502, { error: `Pinata refused to issue an upload key (${res.status}): ${detail || 'no details'}` });
     }
     const data = (await res.json()) as { JWT?: string };
     if (!data.JWT) return json(502, { error: 'Pinata returned no upload key.' });
