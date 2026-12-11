@@ -1,0 +1,5 @@
+# Only function settings live here; build settings stay in the Netlify UI.
+[functions]
+  # Fonts + the resvg WASM for the og-image function (it falls back to
+  # fetching them from a CDN if these aren't bundled).
+  included_files = ["netlify/og/fonts/*.ttf", "node_modules/@resvg/resvg-wasm/index_bg.wasm"]
