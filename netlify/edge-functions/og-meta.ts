@@ -99,7 +99,12 @@ async function metaFor(path: string, origin: string, isBot: boolean): Promise<Me
     };
 }
 
-export default async (request: Request, context: { next: () => Promise<Response> }): Promise<Response> => {
+interface EdgeContext {
+    next: () => Promise<Response>;
+    waitUntil?: (p: Promise<unknown>) => void;
+}
+
+export default async (request: Request, context: EdgeContext): Promise<Response> => {
     const res = await context.next();
     if (!(res.headers.get('content-type') || '').includes('text/html')) return res;
 
@@ -112,6 +117,11 @@ export default async (request: Request, context: { next: () => Promise<Response>
         return res;
     }
     const pageUrl = `${url.origin}${url.pathname}`;
+    // A crawler asks for the page first, then its image: start drawing the image
+    // now so it's cached (or nearly) by the time the image request arrives.
+    if (isBot && /^\/(track|artist)\//.test(url.pathname)) {
+        context.waitUntil?.(fetch(meta.image).then((r) => r.arrayBuffer()).catch(() => null));
+    }
 
     let html = await res.text();
     // Drop the static site-wide tags so ours are the only ones.
