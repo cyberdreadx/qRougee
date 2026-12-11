@@ -106,7 +106,6 @@ const DEFS = `
     <stop offset="1" stop-color="#0a0a0a" stop-opacity="0.9"/>
   </linearGradient>
   <clipPath id="logoClip"><circle cx="0" cy="0" r="1"/></clipPath>
-  <filter id="blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="38"/></filter>
   <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
     <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000" flood-opacity="0.65"/>
   </filter>
@@ -124,11 +123,11 @@ function backdrop(): string {
   <circle cx="160" cy="640" r="460" fill="url(#glowB)"/>`;
 }
 
-/** A cover image blown up and blurred behind everything. */
-function coverBackdrop(cover: string): string {
+/** A cover blown up behind everything. `bg` is an already-blurred small copy. */
+function coverBackdrop(bg: string): string {
     return `
   <rect width="${W}" height="${H}" fill="#0a0a0a"/>
-  <image href="${cover}" x="-120" y="-280" width="${W + 240}" height="${W + 240}" preserveAspectRatio="xMidYMid slice" filter="url(#blur)" opacity="0.9"/>
+  <image href="${bg}" x="-120" y="-280" width="${W + 240}" height="${W + 240}" preserveAspectRatio="xMidYMid slice" opacity="0.9"/>
   <rect width="${W}" height="${H}" fill="url(#fadeL)"/>
   <circle cx="1100" cy="40" r="360" fill="url(#glowA)" opacity="0.6"/>`;
 }
@@ -245,8 +244,11 @@ function placeholderArt(title: string, seed: string, x: number, y: number, size:
     </g>`;
 }
 
-/** A song / NFT card: the cover art front and centre. `cover` is a data URI or null. */
-export function trackCard(t: TrackMeta, cover: string | null): string {
+/**
+ * A song / NFT card: the cover art front and centre. `cover` is a data URI (or
+ * null for placeholder art); `bg` a small blurred copy for the background.
+ */
+export function trackCard(t: TrackMeta, cover: string | null, bg: string | null = null): string {
     const X = 560;
     const TW = 570;
     const kicker = t.collectible ? 'Collectible' : 'Song · Music NFT';
@@ -273,7 +275,7 @@ export function trackCard(t: TrackMeta, cover: string | null): string {
         ? `<image href="${cover}" x="${cx}" y="${cy}" width="${S}" height="${S}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cv)"/>`
         : placeholderArt(t.title, t.id, cx, cy, S, 'cv');
     return svg(`
-  ${cover ? coverBackdrop(cover) : backdrop()}
+  ${bg ? coverBackdrop(bg) : backdrop()}
   <clipPath id="cv"><rect x="${cx}" y="${cy}" width="${S}" height="${S}" rx="26"/></clipPath>
   <rect x="${cx}" y="${cy}" width="${S}" height="${S}" rx="26" fill="#111" filter="url(#shadow)"/>
   ${art}
@@ -289,7 +291,7 @@ export function trackCard(t: TrackMeta, cover: string | null): string {
 }
 
 /** An artist card: up to three covers fanned out, name, track count. */
-export function artistCard(a: ArtistMeta, covers: string[]): string {
+export function artistCard(a: ArtistMeta, covers: string[], bg: string | null = null): string {
     const X = 600;
     const TW = 540;
     const oneLine = fit(a.name, TW, 1, 88, 64);
@@ -329,7 +331,7 @@ export function artistCard(a: ArtistMeta, covers: string[]): string {
       ${placeholderArt(a.name, a.name, 150, 150, S, 'ap')}`;
     const count = a.tracks === 1 ? '1 track' : `${a.tracks} tracks`;
     return svg(`
-  ${covers[0] ? coverBackdrop(covers[0]) : backdrop()}
+  ${bg ? coverBackdrop(bg) : backdrop()}
   ${art}${noArt}
   ${kickerText(X, 170, 'Artist')}
   ${nameSvg}

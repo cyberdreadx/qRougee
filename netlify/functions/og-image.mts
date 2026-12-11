@@ -96,6 +96,29 @@ async function coverData(url: string | null, ms = 5000): Promise<string | null> 
     }
 }
 
+const pngUri = (png: Uint8Array) => `data:image/png;base64,${Buffer.from(png).toString('base64')}`;
+
+/**
+ * Decode a (often multi-MB) cover once and shrink it to `size` px, plus a tiny
+ * blurred copy for the card background — blurring at full size is what's slow.
+ */
+async function prepCover(uri: string | null, size: number): Promise<{ art: string; bg: string } | null> {
+    if (!uri) return null;
+    try {
+        await setup();
+        const art = new Resvg(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><image href="${uri}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid slice"/></svg>`,
+        ).render().asPng();
+        const artUri = pngUri(art);
+        const bg = new Resvg(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><defs><filter id="b" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter></defs><image href="${artUri}" x="-8" y="-8" width="112" height="112" filter="url(#b)"/></svg>`,
+        ).render().asPng();
+        return { art: artUri, bg: pngUri(bg) };
+    } catch {
+        return null; // undecodable image → placeholder art
+    }
+}
+
 /** Build the SVG for a request path (without the /og prefix handling). */
 export async function svgFor(path: string): Promise<{ svg: string; found: boolean }> {
     const m = path.match(/^\/og\/(site|page|track|artist)(?:\/(.+?))?\.png$/);
@@ -106,14 +129,18 @@ export async function svgFor(path: string): Promise<{ svg: string; found: boolea
     if (kind === 'track') {
         const t = await fetchTrack(arg);
         if (!t) return { svg: siteCard(), found: false };
-        return { svg: trackCard(t, await coverData(t.coverUrl)), found: true };
+        const c = await prepCover(await coverData(t.coverUrl), 440);
+        return { svg: trackCard(t, c?.art ?? null, c?.bg ?? null), found: true };
     }
     if (kind === 'artist') {
         const a = await fetchArtist(arg);
-        const covers = (await Promise.all(a.covers.map((c) => coverData(c)))).filter(
-            (c): c is string => !!c,
-        );
-        return { svg: artistCard(a, covers), found: a.tracks > 0 };
+        const prepped = (
+            await Promise.all(a.covers.map(async (c) => prepCover(await coverData(c), 330)))
+        ).filter((c): c is { art: string; bg: string } => !!c);
+        return {
+            svg: artistCard(a, prepped.map((c) => c.art), prepped[0]?.bg ?? null),
+            found: a.tracks > 0,
+        };
     }
     return { svg: siteCard(), found: true };
 }
