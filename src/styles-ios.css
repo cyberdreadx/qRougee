@@ -57,6 +57,8 @@
 }
 
 [data-theme="dark"] {
+  /* text on a var(--fg) (light) fill; tint fills set their own white */
+  --accent-fg: #0a0a0a;
   --bg: #000000;
   --bg-secondary: #1c1c1e;
   --surface: #1c1c1e;
@@ -601,3 +603,18 @@ select.form-input { appearance: none; -webkit-appearance: none; }
 @media (prefers-reduced-motion: reduce) {
   .qr-sheet, .qr-pop, .qr-coach, .qr-welcome, .qr-coach-ring { animation: none !important; }
 }
+
+/* ---- Contrast fixes: tint fills always carry white ---- */
+.wizard-step.active .wizard-step-num,
+.genre-card:active { color: #fff !important; }
+
+/* Cover play button: tint disc, white glyph; readable on any artwork, both themes */
+.track-card-play {
+  background: var(--tint);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.25) inset;
+}
+.track-card-play svg { fill: currentColor; margin-left: 2px; }
+.track-card-play:active { transform: scale(0.92) !important; }

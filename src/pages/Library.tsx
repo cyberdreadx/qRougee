@@ -2,31 +2,21 @@ import { useState, useEffect, useCallback } from 'react';
 import { Library as LibraryIcon, Wallet, Heart, Music, Droplets, Download, Upload, Loader, ThumbsUp } from 'lucide-react';
 import { useWallet } from '../hooks/useWallet';
 import { useRougeChain } from '../hooks/useRougeChain';
-import { useNftTracks } from '../hooks/useNftTracks';
+import { Link } from 'react-router-dom';
+import { useNftTracks, nftTokenToTrack } from '../hooks/useNftTracks';
 import TrackRow from '../components/TrackRow';
 import { exportKeystore, importKeystore } from '../hooks/useKeystore';
 import { getNetworkId } from '../config/network';
 import { type Track } from '../data/mockData';
 import type { NftToken, NftCollection } from '@rougechain/sdk';
 
-function nftToTrack(token: NftToken, collections: NftCollection[]): Track {
-    const attrs = (token.attributes || {}) as Record<string, string>;
-    const col = collections.find(c => c.collection_id === token.collection_id);
+const UNKNOWN_COLLECTION = { name: 'Unknown Collection' } as NftCollection;
 
-    return {
-        id: `${token.collection_id}_${token.token_id}`,
-        title: token.name || 'Untitled',
-        artist: attrs.artist || (token.creator || '').slice(0, 8) + '...',
-        album: col?.name || 'Unknown Collection',
-        duration: parseInt(attrs.duration || '0', 10) || 210,
-        coverUrl: attrs.coverUrl || col?.image || '',
-        audioUrl: attrs.audioUrl || '',
-        genre: attrs.genre || 'Unknown',
-        collectionId: token.collection_id,
-        tokenId: `tok_${token.token_id}`,
-        mintDate: token.minted_at ? new Date(token.minted_at).toISOString().split('T')[0] : '',
-        owner: token.owner.slice(0, 8) + '...' + token.owner.slice(-6),
-    };
+/** A song NFT has playable audio and isn't an album-cover collectible.
+ *  Picture-only NFTs live in Wallet → NFTs instead. */
+function isSong(t: Track): boolean {
+    const type = (t.attributes as { type?: string } | undefined)?.type;
+    return !!t.audioUrl && type !== 'album_cover_collectible';
 }
 
 export default function LibraryPage() {
@@ -35,10 +25,11 @@ export default function LibraryPage() {
     const { collections } = useNftTracks();
     const [activeTab, setActiveTab] = useState<'owned' | 'liked' | 'all'>('owned');
     const [ownedTracks, setOwnedTracks] = useState<Track[]>([]);
+    const [otherNftCount, setOtherNftCount] = useState(0);
     const [likedTracks, setLikedTracks] = useState<Track[]>([]);
     const [loadingOwned, setLoadingOwned] = useState(false);
     const [loadingLiked, setLoadingLiked] = useState(false);
-    const { tracks: allTracks } = useNftTracks();
+    const { playableTracks: allTracks } = useNftTracks();
 
     // Keystore state
     const [showExport, setShowExport] = useState(false);
@@ -52,9 +43,14 @@ export default function LibraryPage() {
         setLoadingOwned(true);
         try {
             const tokens = await rc.nft.getByOwner(walletKeys.publicKey);
-            setOwnedTracks(tokens.map((t: NftToken) => nftToTrack(t, collections)));
+            const all = tokens.map((t: NftToken) =>
+                nftTokenToTrack(t, collections.find(c => c.collection_id === t.collection_id) ?? UNKNOWN_COLLECTION));
+            const songs = all.filter(isSong);
+            setOwnedTracks(songs);
+            setOtherNftCount(all.length - songs.length);
         } catch {
             setOwnedTracks([]);
+            setOtherNftCount(0);
         }
         setLoadingOwned(false);
     }, [walletKeys, rc, collections]);
@@ -259,7 +255,7 @@ export default function LibraryPage() {
                     onClick={() => setActiveTab('owned')}
                 >
                     <Music size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-                    Owned NFTs ({loadingOwned ? '...' : ownedTracks.length})
+                    Owned songs ({loadingOwned ? '...' : ownedTracks.length})
                 </button>
                 <button
                     className={`tab${activeTab === 'liked' ? ' active' : ''}`}
@@ -276,6 +272,13 @@ export default function LibraryPage() {
                     All Tracks ({allTracks.length})
                 </button>
             </div>
+
+            {activeTab === 'owned' && !loadingOwned && otherNftCount > 0 && (
+                <p className="text-xs text-muted" style={{ margin: '0 0 12px' }}>
+                    {otherNftCount} other NFT{otherNftCount !== 1 ? 's' : ''} (pictures, not songs){' '}
+                    {otherNftCount !== 1 ? 'are' : 'is'} in <Link to="/wallet?tab=nfts" style={{ color: 'var(--tint)' }}>Wallet → NFTs</Link>.
+                </p>
+            )}
 
             {/* Track List */}
             {(loadingOwned && activeTab === 'owned') || (loadingLiked && activeTab === 'liked') ? (
