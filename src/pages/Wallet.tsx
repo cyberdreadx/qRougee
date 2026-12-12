@@ -13,16 +13,26 @@ import { getNetworkId } from '../config/network';
 import * as ext from '../utils/extensionSigner';
 import ArtistProfileCard from '../components/ArtistProfileCard';
 import NameRegisterCard from '../components/NameRegisterCard';
-import { parseWholeAmount } from '../utils/chainNumbers';
+import { parseUnits, formatUnits, tokenDecimals } from '../utils/chainNumbers';
 
 /* ────────────────────────────────────────────────────────── */
 
 interface TokenBalance {
     symbol: string;
+    /** raw on-chain units */
     balance: number;
+    decimals: number;
     name?: string;
     image?: string;
 }
+
+/** Bridged assets have no image on chain; use the same logos as the Qwalla wallet. */
+const BUILTIN_LOGOS: Record<string, string> = {
+    QBTC: '/tokens/qbtc.svg',
+    QETH: '/tokens/qeth.png',
+    QUSDC: '/tokens/qusdc.png',
+};
+const tokenLogo = (t: { symbol: string; image?: string }) => BUILTIN_LOGOS[t.symbol.toUpperCase()] ?? t.image;
 
 interface OwnedNft {
     collectionId: string;
@@ -53,6 +63,10 @@ export default function WalletPage() {
     const [txs, setTxs] = useState<TxRecord[]>([]);
     const [loading, setLoading] = useState(false);
     const [faucetLoading, setFaucetLoading] = useState(false);
+    const decimalsOf = (sym?: string) => {
+        if (!sym || sym.toUpperCase() === 'XRGE') return 0;
+        return tokens.find(t => t.symbol === sym)?.decimals ?? tokenDecimals(sym);
+    };
     const [tab, setTab] = useState<'tokens' | 'nfts' | 'activity'>(() => {
         const q = new URLSearchParams(window.location.search).get('tab');
         return q === 'nfts' || q === 'activity' ? q : 'tokens';
@@ -166,6 +180,7 @@ export default function WalletPage() {
                         if (bal && bal > 0) balances.push({
                             symbol: sym,
                             balance: bal,
+                            decimals: typeof raw.decimals === 'number' ? raw.decimals : tokenDecimals(sym),
                             name: (raw.name as string) || undefined,
                             image: (raw.image as string) || undefined,
                         });
@@ -243,13 +258,14 @@ export default function WalletPage() {
         setSendSuccess('');
         try {
             // Transfers are whole units on chain; a decimal would be cut off silently.
-            const amt = parseWholeAmount(sendAmount, sendToken);
+            // Typed in whole tokens; the chain wants raw units (qBTC: 8 decimals).
+            const amt = parseUnits(sendAmount, decimalsOf(sendToken), sendToken);
             const txOpts = { to: sendTo, amount: amt, token: sendToken === 'XRGE' ? undefined : sendToken };
             const result = isExtensionWallet
                 ? await ext.transfer(walletKeys.publicKey, txOpts as { to: string; amount: number; token?: string })
                 : await rc.transfer(walletKeys, txOpts);
             if (!result.success) throw new Error(result.error || 'Transfer failed');
-            setSendSuccess(`Sent ${amt} ${sendToken} successfully`);
+            setSendSuccess(`Sent ${formatUnits(amt, decimalsOf(sendToken))} ${sendToken} successfully`);
             setSendTo('');
             setSendAmount('');
             // Refresh after short delay for chain confirmation
@@ -550,8 +566,8 @@ export default function WalletPage() {
                                 marginBottom: 8,
                             }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                    {tok.image ? (
-                                        <img src={tok.image} alt={tok.symbol} style={{
+                                    {tokenLogo(tok) ? (
+                                        <img src={tokenLogo(tok)} alt={tok.symbol} style={{
                                             width: 36, height: 36, borderRadius: '50%', objectFit: 'cover',
                                         }} />
                                     ) : (
@@ -568,7 +584,7 @@ export default function WalletPage() {
                                     </div>
                                 </div>
                                 <div style={{ textAlign: 'right', fontWeight: 600 }}>
-                                    {tok.balance.toLocaleString()}
+                                    {formatUnits(tok.balance, tok.decimals)}
                                 </div>
                             </div>
                         ))}
@@ -666,7 +682,7 @@ export default function WalletPage() {
                                                 fontWeight: 600, fontSize: '0.85rem',
                                                 color: tx.to === publicKey ? '#22c55e' : 'var(--fg)',
                                             }}>
-                                                {tx.to === publicKey ? '+' : '-'}{tx.amount} {tx.token || 'XRGE'}
+                                                {tx.to === publicKey ? '+' : '-'}{formatUnits(tx.amount, decimalsOf(tx.token))} {tx.token || 'XRGE'}
                                             </div>
                                         )}
                                         <div className="text-xs text-muted">{formatTime(tx.timestamp)}</div>
@@ -970,7 +986,7 @@ export default function WalletPage() {
                                 <option value="XRGE">XRGE (native)</option>
                                 {tokens.map(t => (
                                     <option key={t.symbol} value={t.symbol}>
-                                        {t.symbol} (bal: {t.balance.toLocaleString()})
+                                        {t.symbol} (bal: {formatUnits(t.balance, t.decimals)})
                                     </option>
                                 ))}
                             </select>
@@ -979,7 +995,7 @@ export default function WalletPage() {
                             <label className="form-label" style={{ fontSize: '0.75rem' }}>Amount</label>
                             <input type="number" className="form-input" placeholder="0.00"
                                 value={sendAmount} onChange={e => setSendAmount(e.target.value)}
-                                min={0} step="0.01" />
+                                min={0} step={decimalsOf(sendToken) > 0 ? 'any' : '1'} inputMode="decimal" />
                         </div>
                         {sendError && (
                             <p style={{ color: '#f87171', fontSize: '0.75rem', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 4 }}>

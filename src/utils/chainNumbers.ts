@@ -120,3 +120,38 @@ export function parseWholeAmount(raw: string, unit: string): number {
     if (!Number.isSafeInteger(n) || n <= 0) throw new Error('Enter an amount greater than 0');
     return n;
 }
+
+/** Decimals for the bridged assets, used until the node's /tokens list loads. */
+export const BUILTIN_DECIMALS: Readonly<Record<string, number>> = { XRGE: 0, QBTC: 8, QETH: 6, QUSDC: 6, QSOL: 9 };
+
+export function tokenDecimals(symbol: string, known?: ReadonlyMap<string, number>): number {
+    return known?.get(symbol) ?? known?.get(symbol.toUpperCase()) ?? BUILTIN_DECIMALS[symbol.toUpperCase()] ?? 0;
+}
+
+/** Raw on-chain units → whole tokens for display: 1647 qBTC sats → "0.00001647". */
+export function formatUnits(raw: number, decimals: number): string {
+    if (!Number.isFinite(raw)) return '—';
+    if (decimals <= 0) return raw.toLocaleString('en-US');
+    const human = raw / 10 ** decimals;
+    if (human === 0) return '0';
+    const digits = Math.min(decimals, 8);
+    if (Math.abs(human) >= 1) return human.toLocaleString('en-US', { maximumFractionDigits: digits });
+    return human.toFixed(digits).replace(/\.?0+$/, '');
+}
+
+/**
+ * A user-typed amount in whole tokens → raw on-chain units, exactly (string
+ * maths, no float rounding): "0.5" qBTC → 50000000. Tokens without decimals
+ * keep the whole-number rule.
+ */
+export function parseUnits(input: string, decimals: number, unit: string): number {
+    if (decimals <= 0) return parseWholeAmount(input, unit);
+    const s = input.trim();
+    const m = /^(\d*)(?:\.(\d*))?$/.exec(s);
+    if (!m || (!m[1] && !m[2])) throw new Error('Enter an amount greater than 0');
+    const frac = m[2] ?? '';
+    if (frac.replace(/0+$/, '').length > decimals) throw new Error(`${unit} has at most ${decimals} decimal places`);
+    const n = Number.parseInt((m[1] || '0') + frac.padEnd(decimals, '0'), 10);
+    if (!Number.isSafeInteger(n) || n <= 0) throw new Error('Enter an amount greater than 0');
+    return n;
+}
