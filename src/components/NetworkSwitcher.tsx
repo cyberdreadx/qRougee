@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Globe, Check, ChevronDown, Lock } from 'lucide-react';
 import { NETWORKS, getNetworkId, setNetworkId, type NetworkId } from '../config/network';
 
@@ -13,6 +14,8 @@ export default function NetworkSwitcher() {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
     const current = getNetworkId();
+    // Point out Testnet only where it matters: on the wallet page.
+    const onWallet = useLocation().pathname === '/wallet';
 
     // When a wallet host is present it owns the network (providerNetworkSync keeps
     // the site aligned), so this becomes a read-only indicator instead of a toggle.
@@ -63,6 +66,7 @@ export default function NetworkSwitcher() {
             <button
                 className="theme-toggle"
                 onClick={() => setOpen(o => !o)}
+                data-tip={onWallet ? 'wallet-network' : undefined}
                 title="Switch network"
                 style={{ justifyContent: 'space-between' }}
             >

@@ -599,7 +599,7 @@ export default function TrackDetail() {
                             {isCurrentPlaying ? 'Pause' : 'Play'}
                         </button>
                         {track.tokenSymbol && (
-                            <Link to={`/trade?token=${encodeURIComponent(track.tokenSymbol)}&direction=buy`} className="btn btn-secondary">
+                            <Link to={`/trade?token=${encodeURIComponent(track.tokenSymbol)}&direction=buy`} className="btn btn-secondary" data-tip="track-buy">
                                 <Coins size={16} /> Buy {track.tokenSymbol}
                             </Link>
                         )}
@@ -785,6 +785,8 @@ export default function TrackDetail() {
                             style={{ padding: '6px 14px', fontSize: '0.8rem' }}
                             onClick={() => setTipOpen(!tipOpen)}
                             disabled={!walletKeys}
+                            data-tip="track-tip"
+                            title={walletKeys ? undefined : 'Connect a wallet to tip'}
                         >
                             <Coins size={14} /> Tip Artist
                         </button>

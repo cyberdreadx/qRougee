@@ -76,7 +76,7 @@ export default function Home() {
                     <div className="home-feature-kicker">On-chain music · RougeChain</div>
                     <h1 className="home-feature-title">Stream</h1>
                     <div className="home-feature-actions">
-                        <button className="btn btn-primary" onClick={() => { if (trending.length) play(trending[0], trending); }}>
+                        <button className="btn btn-primary" data-tip="home-play" onClick={() => { if (trending.length) play(trending[0], trending); }}>
                             <Play size={15} /> Play all
                         </button>
                         <button className="btn btn-secondary" onClick={shufflePlay} disabled={trending.length === 0}>

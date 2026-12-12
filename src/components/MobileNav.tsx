@@ -12,7 +12,7 @@ export default function MobileNav() {
                 <Search size={20} />
                 <span>Search</span>
             </NavLink>
-            <NavLink to="/upload" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
+            <NavLink to="/upload" data-tip="nav-mint" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
                 <Upload size={20} />
                 <span>Mint</span>
             </NavLink>
@@ -20,7 +20,7 @@ export default function MobileNav() {
                 <Library size={20} />
                 <span>Library</span>
             </NavLink>
-            <NavLink to="/wallet" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
+            <NavLink to="/wallet" data-tip="nav-wallet" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
                 <Wallet size={20} />
                 <span>Wallet</span>
             </NavLink>
