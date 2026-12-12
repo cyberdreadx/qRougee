@@ -14,6 +14,7 @@ import MobileHeader from './components/MobileHeader';
 import MobileNav from './components/MobileNav';
 import PlayGateConnector from './components/PlayGateConnector';
 import Home from './pages/Home';
+import { OnboardingProvider } from './components/Onboarding';
 
 // Route-level code splitting — only Home ships in the main bundle; every other
 // page loads on demand, cutting first-paint JS.
@@ -49,6 +50,7 @@ export default function App() {
           <PlaylistsProvider>
           <PlayerProvider>
             <SidebarProvider>
+            <OnboardingProvider>
               <div className="app-layout">
                 <Sidebar />
                 <div className="main-content">
@@ -78,6 +80,7 @@ export default function App() {
                   <PlayGateConnector />
                 </div>
               </div>
+            </OnboardingProvider>
             </SidebarProvider>
           </PlayerProvider>
           </PlaylistsProvider>

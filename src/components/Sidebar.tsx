@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Home, Search, Library, Upload, Wallet, X, ArrowLeftRight, TrendingUp, Sun, Moon, Compass, Store, Gem, ListMusic, ChevronDown } from 'lucide-react';
+import { Home, Search, Library, Upload, Wallet, X, ArrowLeftRight, TrendingUp, Sun, Moon, Compass, Store, Gem, ListMusic, ChevronDown, CircleHelp } from 'lucide-react';
 import { useWallet, truncateKey } from '../hooks/useWallet';
 import { useSidebar } from '../hooks/useSidebar';
 import { useTheme } from '../hooks/useTheme';
 import NetworkSwitcher from './NetworkSwitcher';
+import { useOnboarding } from './Onboarding';
 
 export default function Sidebar() {
     const { isConnected, publicKey, address, isLoading, connectExtension, connectFromKeys, extensionDetected } = useWallet();
     const { isOpen, close } = useSidebar();
     const { theme, toggleTheme } = useTheme();
+    const { openHelp } = useOnboarding();
     const location = useLocation();
     const prevPathRef = useRef(location.pathname);
     const [showImport, setShowImport] = useState(false);
@@ -90,7 +92,7 @@ export default function Sidebar() {
                     </NavSection>
 
                     <NavSection id="create" title="Create">
-                        <NavLink to="/upload" className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
+                        <NavLink to="/upload" data-tip="nav-mint" className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
                             <Upload /> Mint Track
                         </NavLink>
                         <NavLink to="/trade" className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
@@ -113,12 +115,17 @@ export default function Sidebar() {
 
                 <NetworkSwitcher />
 
+                <button className="theme-toggle help-toggle" onClick={() => { close(); openHelp(); }}>
+                    <CircleHelp size={16} />
+                    New to crypto?
+                </button>
+
                 <button className="theme-toggle" onClick={toggleTheme} title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
                     {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
                     {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
                 </button>
 
-                <div className="sidebar-wallet">
+                <div className="sidebar-wallet" data-tip="nav-wallet">
                     {isConnected ? (
                         <NavLink to="/wallet" className="wallet-btn connected" style={{ textDecoration: 'none' }}>
                             <span className="wallet-dot" />

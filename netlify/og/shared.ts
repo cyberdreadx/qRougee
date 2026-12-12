@@ -7,7 +7,7 @@ export const SITE = 'qRougee';
 export const SITE_URL = 'https://music.rougee.app';
 export const API = 'https://api.rougechain.io/api';
 /** Bump to make every chat app / social site fetch fresh images. */
-export const OG_VERSION = '1';
+export const OG_VERSION = '2';
 
 export interface PageInfo {
     /** Small uppercase label above the headline on the card. */

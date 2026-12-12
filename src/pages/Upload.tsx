@@ -1,3 +1,4 @@
+import { Term } from '../components/Onboarding';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -618,7 +619,7 @@ export default function UploadPage() {
                     <UploadIcon />
                     <h3>Connect your wallet</h3>
                     <p style={{ marginBottom: 20 }}>
-                        Connect to mint your tracks as NFTs on RougeChain and create song tokens.
+                        Connect to <Term k="mint" /> your tracks as <Term k="nft">NFTs</Term> on RougeChain and create <Term k="songToken">song tokens</Term>.
                     </p>
                     <button className="btn btn-primary" onClick={connect}>
                         Connect Wallet

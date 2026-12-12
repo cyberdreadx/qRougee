@@ -1,3 +1,4 @@
+import { Term } from '../components/Onboarding';
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -291,7 +292,7 @@ export default function WalletPage() {
                     <WalletIcon size={48} />
                     <h2 style={{ marginTop: 16 }}>Your Wallet</h2>
                     <p className="text-muted" style={{ marginBottom: 24, maxWidth: 360 }}>
-                        Connect to manage your XRGE balance, song tokens, NFTs, and keys.
+                        Connect to manage your <Term k="xrge" /> balance, <Term k="songToken">song tokens</Term>, <Term k="nft">NFTs</Term>, and keys.
                     </p>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
                         {extensionDetected && (
@@ -310,7 +311,7 @@ export default function WalletPage() {
                             display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)',
                             gap: 12, maxWidth: 560, width: '100%',
                         }}>
-                            <button id="btn-new-wallet" onClick={async () => { await connect(); setShowPasswordSetup(true); }} style={{
+                            <button id="btn-new-wallet" data-tip="wallet-new" onClick={async () => { await connect(); setShowPasswordSetup(true); }} style={{
                                 background: 'var(--surface)', border: '1px solid var(--border)',
                                 borderRadius: 'var(--radius)', padding: '20px 16px',
                                 cursor: 'pointer', color: 'var(--fg)',
@@ -350,7 +351,7 @@ export default function WalletPage() {
                                 <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>Import Keystore</span>
                                 <span className="text-xs text-muted" style={{ textAlign: 'center', lineHeight: 1.3 }}>Restore from file</span>
                             </button>
-                            <button id="btn-import-seed" onClick={() => { setShowSeedImportModal(true); }} style={{
+                            <button id="btn-import-seed" data-tip="wallet-seed" onClick={() => { setShowSeedImportModal(true); }} style={{
                                 background: 'var(--surface)', border: '1px solid var(--border)',
                                 borderRadius: 'var(--radius)', padding: '20px 16px',
                                 cursor: 'pointer', color: 'var(--fg)',
@@ -463,13 +464,13 @@ export default function WalletPage() {
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         {getNetworkId() === 'testnet' && (
-                            <button className="btn btn-primary" onClick={handleFaucet} disabled={faucetLoading}
+                            <button className="btn btn-primary" data-tip="wallet-faucet" onClick={handleFaucet} disabled={faucetLoading}
                                 style={{ fontSize: '0.8rem', padding: '8px 14px' }}>
                                 <Droplets size={14} />
                                 {faucetLoading ? 'Claiming...' : 'Faucet'}
                             </button>
                         )}
-                        <button className="btn btn-primary" onClick={() => { setShowSendModal(true); setSendError(''); setSendSuccess(''); }}
+                        <button className="btn btn-primary" data-tip="wallet-send" onClick={() => { setShowSendModal(true); setSendError(''); setSendSuccess(''); }}
                             style={{ fontSize: '0.8rem', padding: '8px 14px' }}>
                             <Send size={14} />
                             Send

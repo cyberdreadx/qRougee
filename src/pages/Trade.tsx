@@ -1,3 +1,4 @@
+import { Term } from '../components/Onboarding';
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, Loader, Coins, AlertCircle, CheckCircle, RefreshCw } from 'lucide-react';
@@ -276,7 +277,7 @@ export default function TradePage() {
                     <ArrowLeftRight />
                     <h3>Connect to Trade</h3>
                     <p style={{ marginBottom: 20 }}>
-                        Connect your wallet to buy and sell song tokens on the RougeChain DEX.
+                        Connect your <Term k="wallet" /> to buy and sell <Term k="songToken">song tokens</Term> on the RougeChain DEX.
                     </p>
                     <button className="btn btn-primary" onClick={connect}>Connect Wallet</button>
                 </div>
@@ -518,6 +519,7 @@ export default function TradePage() {
                             className="btn btn-primary"
                             disabled={!tokenSymbol || !amount || isSwapping || !selectedPool}
                             onClick={handleSwap}
+                            data-tip="trade-swap"
                             style={{ width: '100%', padding: '14px 20px' }}
                         >
                             {isSwapping ? (
