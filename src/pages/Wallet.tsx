@@ -53,7 +53,10 @@ export default function WalletPage() {
     const [txs, setTxs] = useState<TxRecord[]>([]);
     const [loading, setLoading] = useState(false);
     const [faucetLoading, setFaucetLoading] = useState(false);
-    const [tab, setTab] = useState<'tokens' | 'nfts' | 'activity'>('tokens');
+    const [tab, setTab] = useState<'tokens' | 'nfts' | 'activity'>(() => {
+        const q = new URLSearchParams(window.location.search).get('tab');
+        return q === 'nfts' || q === 'activity' ? q : 'tokens';
+    });
 
     // Send/Transfer
     const [showSendModal, setShowSendModal] = useState(false);
