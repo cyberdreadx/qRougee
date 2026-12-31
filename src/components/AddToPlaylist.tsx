@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
-import { Plus, Check, ListMusic } from 'lucide-react';
+import { Plus, Check, ListMusic, ListPlus } from 'lucide-react';
 import { usePlaylists } from '../hooks/usePlaylists';
 
 /** Dropdown that toggles a track in/out of the user's local playlists, with an
  *  inline "New playlist" creator. Playlists are local (per wallet identity). */
-export default function AddToPlaylist({ trackId }: { trackId: string }) {
+export default function AddToPlaylist({ trackId, compact }: { trackId: string; compact?: boolean }) {
     const { playlists, create, addTrack, removeTrack, has } = usePlaylists();
     const [open, setOpen] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -29,11 +29,12 @@ export default function AddToPlaylist({ trackId }: { trackId: string }) {
     return (
         <div ref={ref} style={{ position: 'relative' }}>
             <button
-                className="btn btn-secondary"
-                style={{ padding: '6px 14px', fontSize: '0.8rem' }}
+                className={compact ? 'song-icon' : 'btn btn-secondary'}
+                style={compact ? undefined : { padding: '6px 14px', fontSize: '0.8rem' }}
                 onClick={() => setOpen(o => !o)}
+                aria-label="Add to playlist"
             >
-                <Plus size={14} /> Add to playlist
+                {compact ? <ListPlus /> : <><Plus size={14} /> Add to playlist</>}
             </button>
             {open && (
                 <div style={{
