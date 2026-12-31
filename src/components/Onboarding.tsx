@@ -140,11 +140,11 @@ const TIPS: Record<string, { title: string; body: string }> = {
     },
     'nav-wallet': {
         title: 'Start here: your wallet',
-        body: 'On qRougee your wallet is your account. No email, no password. Make one in a few seconds when you want to collect, tip or mint.',
+        body: 'On qRougee your wallet is your account. No email, no password. Make one in a few seconds when you want to collect, tip or release a song.',
     },
     'nav-mint': {
-        title: 'Mint = publish',
-        body: 'Artists mint a song to release it as an NFT they own. You\'ll need a wallet first.',
+        title: 'Share your music',
+        body: 'Upload a song to release it here. It stays yours. You\'ll need a wallet first.',
     },
 };
 

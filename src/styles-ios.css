@@ -720,3 +720,22 @@ select.form-input { appearance: none; -webkit-appearance: none; }
   .song-wave-bars { height: 88px; gap: 3px; }
   .song-menu { right: auto; left: 180px; }
 }
+
+/* ---- Releasing a song ---- */
+.release-choice { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 14px 16px; margin-bottom: 10px; text-align: left; color: var(--fg); font: inherit; background: var(--bg-secondary); border: 1.5px solid var(--border); border-radius: var(--radius-lg); cursor: pointer; }
+.release-choice.on { border-color: var(--tint); }
+.release-choice strong { display: block; margin-bottom: 2px; }
+.release-choice-dot { flex: none; width: 20px; height: 20px; margin-top: 1px; border: 1.5px solid var(--muted); border-radius: 50%; }
+.release-choice.on .release-choice-dot { border: 6px solid var(--tint); }
+.more-options { margin: 20px 0; }
+.more-options > summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; list-style: none; }
+.more-options > summary::-webkit-details-marker { display: none; }
+.more-options > summary::after { content: ''; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.more-options[open] > summary::after { transform: rotate(-135deg); }
+.release-cost .chain-info-row { flex-direction: row; font-size: 0.9375rem; }
+.release-cost .chain-info-value { font-family: inherit; font-size: inherit; }
+/* Three short step names fit on a phone. */
+@media (max-width: 768px) {
+  .wizard-steps .wizard-step { flex: 1; justify-content: center; flex-direction: column; gap: 6px; }
+  .wizard-steps .wizard-step-label { display: block; font-size: 0.75rem; }
+}

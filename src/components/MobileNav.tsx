@@ -14,7 +14,7 @@ export default function MobileNav() {
             </NavLink>
             <NavLink to="/upload" data-tip="nav-mint" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
                 <Upload size={20} />
-                <span>Mint</span>
+                <span>Upload</span>
             </NavLink>
             <NavLink to="/library" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
                 <Library size={20} />

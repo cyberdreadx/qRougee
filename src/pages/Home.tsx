@@ -161,7 +161,7 @@ export default function Home() {
                     ) : (
                         <>
                             <p className="text-muted" style={{ marginBottom: 16 }}>No tracks on chain yet. Be the first!</p>
-                            <Link to="/upload" className="btn btn-primary">Mint a Track</Link>
+                            <Link to="/upload" className="btn btn-primary">Upload a song</Link>
                         </>
                     )}
                 </div>

@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
     Upload as UploadIcon, Music, CheckCircle, Loader, AlertCircle,
-    ChevronRight, ChevronLeft, Coins, Settings, Send, FileText, Trash2, Clock
+    ChevronRight, ChevronLeft, Send, FileText, Trash2, Clock
 } from 'lucide-react';
 import { useWallet } from '../hooks/useWallet';
 import { useRougeChain } from '../hooks/useRougeChain';
@@ -12,12 +12,13 @@ import { type RoyaltySplit, type RoyaltyPayee, GENRES, formatDuration } from '..
 import { deploySplitter } from '../utils/royaltySplitter';
 import { getApiBase, getNetwork } from '../config/network';
 import { analyzeAudio } from '../utils/audioAnalysis';
+import { Choice, NumberField } from '../components/ReleaseFields';
 import WaveformPreview from '../components/WaveformPreview';
 import { useNftTracks } from '../hooks/useNftTracks';
 import * as ext from '../utils/extensionSigner';
-import { lockedEditionActive, coverToLockedImage, sha256Hex, collectibleArtAttributes, LOCKED_DEFAULT_MAX_SUPPLY, LOCKED_IMAGE_MAX_BYTES } from '../utils/lockedEdition';
+import { lockedEditionActive, coverToLockedImage, sha256Hex, collectibleArtAttributes, LOCKED_DEFAULT_MAX_SUPPLY } from '../utils/lockedEdition';
 import { COLLECTIBLE_TYPE } from '../utils/artLock';
-import { uploadCost, xrgeShort, FEE_COLLECTION, FEE_MINT, MIN_POOL_XRGE } from '../utils/uploadCost';
+import { uploadCost, xrgeShort, FEE_COLLECTION, FEE_SPLITTER, MIN_POOL_XRGE } from '../utils/uploadCost';
 
 interface MintForm {
     title: string;
@@ -95,7 +96,8 @@ function dataUrlToFile(dataUrl: string, name: string): File {
 // Skip persisting a cover too big for localStorage (~5MB quota); keep just the filename.
 const MAX_COVER_DATAURL = 2_000_000;
 
-const STEPS = ['Upload', 'Mint NFT', 'Tokenomics', 'Collectible', 'Publish'];
+const STEPS = ['Your song', 'Listening', 'Release'];
+const LAST_STEP = STEPS.length - 1;
 
 const DEFAULT_FORM: MintForm = {
     title: '',
@@ -121,7 +123,7 @@ const DEFAULT_FORM: MintForm = {
 };
 
 export default function UploadPage() {
-    const { isConnected, connect, balance, walletKeys, isExtensionWallet, address } = useWallet();
+    const { isConnected, balance, walletKeys, isExtensionWallet, address } = useWallet();
     const rc = useRougeChain();
     const [step, setStep] = useState(0);
     const [form, setForm] = useState<MintForm>({ ...DEFAULT_FORM });
@@ -130,13 +132,13 @@ export default function UploadPage() {
     const [nativeLock, setNativeLock] = useState(false);
     useEffect(() => { lockedEditionActive(rc).then(setNativeLock); }, [rc]);
     // The exact on-chain image the creator will sign, shown before minting.
-    const [lockedPreview, setLockedPreview] = useState<{ uri: string; bytes: number } | null>(null);
+    const [lockedPreview, setLockedPreview] = useState<{ uri: string } | null>(null);
     const [lockedPreviewError, setLockedPreviewError] = useState<string | null>(null);
     useEffect(() => {
         let cancelled = false;
         if (!nativeLock || !coverFile || !form.collectibleEnabled) { setLockedPreview(null); setLockedPreviewError(null); return; }
         coverToLockedImage(coverFile)
-            .then(uri => { if (!cancelled) { setLockedPreview({ uri, bytes: new TextEncoder().encode(uri).length }); setLockedPreviewError(null); } })
+            .then(uri => { if (!cancelled) { setLockedPreview({ uri }); setLockedPreviewError(null); } })
             .catch(e => { if (!cancelled) { setLockedPreview(null); setLockedPreviewError(e instanceof Error ? e.message : String(e)); } });
         return () => { cancelled = true; };
     }, [nativeLock, coverFile, form.collectibleEnabled]);
@@ -151,7 +153,7 @@ export default function UploadPage() {
 
     // Duplicate-master guard: if this exact audio was already minted, surface the
     // existing track so the user can't re-mint someone else's (or their own) master.
-    const { allTracksUnfiltered } = useNftTracks();
+    const { allTracksUnfiltered, refetch } = useNftTracks();
     const duplicate = useMemo(
         () => (audioHash ? allTracksUnfiltered.find((t) => t.audioHash && t.audioHash === audioHash) : undefined),
         [audioHash, allTracksUnfiltered],
@@ -161,6 +163,7 @@ export default function UploadPage() {
     const [mintError, setMintError] = useState<string | null>(null);
     // The error box sits at the top of a long page; bring it into view when it
     // appears so a failed mint isn't silently off-screen.
+    const topRef = useRef<HTMLHeadingElement | null>(null);
     const mintErrorRef = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
         if (mintError) mintErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -177,6 +180,7 @@ export default function UploadPage() {
     // ── Drafts ────────────────────────────────────────────────────
     const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
     const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+    const [showMore, setShowMore] = useState(false);
     const [showDrafts, setShowDrafts] = useState(false);
     const [draftSaved, setDraftSaved] = useState(false);
 
@@ -207,11 +211,11 @@ export default function UploadPage() {
         setForm(draft.form);
         // Audio can't be persisted in a draft, so if this draft had one, drop the
         // user back to the first step to re-attach it (a track must have audio).
-        setStep(draft.audioFileName ? 0 : draft.step);
+        setStep(draft.audioFileName ? 0 : Math.min(draft.step, LAST_STEP));
         setActiveDraftId(draft.id);
         setShowDrafts(false);
         setMintSuccess(false);
-        setMintError(draft.audioFileName ? `Re-attach your audio file (“${draft.audioFileName}”) — audio isn’t saved in drafts.` : null);
+        setMintError(draft.audioFileName ? `Choose your song file again (“${draft.audioFileName}”). Drafts don’t keep the audio.` : null);
         // Restore the uploaded cover from the draft (audio is too large to persist, so it must
         // be re-selected — but at least the artwork survives a save/resume).
         if (draft.coverDataUrl) {
@@ -305,7 +309,7 @@ export default function UploadPage() {
         // A track must have audio — it's a music platform. Block advancing past
         // the first step without an audio file (and a title/artist).
         if (step === 0) return !!form.title && !!form.artist && !!audioFile && !duplicate;
-        if (step === 2) return splitTotal === 100;
+        if (step === 1) return splitTotal === 100 && payeesValid;
         return true;
     };
 
@@ -323,16 +327,18 @@ export default function UploadPage() {
         // restored drafts — a draft can't persist the File, so audioFile is null
         // after restore and the user must re-attach it.
         if (!audioFile) {
-            setMintError('Add your audio file before minting — a track must have audio to be playable.');
+            setMintError('Add your song file first.');
             setStep(0);
             return;
         }
         if (duplicate) {
-            setMintError(`This exact audio is already minted as "${duplicate.title}" by ${duplicate.artist}. Re-minting an existing master isn't allowed.`);
+            setMintError(`This song is already on qRougee as "${duplicate.title}" by ${duplicate.artist}, so it can't be released again.`);
             return;
         }
         setIsMinting(true);
         setMintError(null);
+        // Once the first payment goes through, starting over would pay twice.
+        let partlyDone = false;
 
         try {
             // Publishing is several paid transactions. Check there's enough for all
@@ -347,7 +353,7 @@ export default function UploadPage() {
             const missing = xrgeShort(have, cost.total);
             if (missing > 0) {
                 throw new Error(
-                    `Publishing this song takes ${cost.total.toLocaleString()} XRGE and you have ${have.toLocaleString('en-US', { maximumFractionDigits: 2 })}. ` +
+                    `Releasing this song takes ${cost.total.toLocaleString()} XRGE and you have ${have.toLocaleString('en-US', { maximumFractionDigits: 2 })}. ` +
                     `You need ${missing.toLocaleString()} more. Nothing was sent.`,
                 );
             }
@@ -364,7 +370,7 @@ export default function UploadPage() {
             const collectionSymbol = `${baseCollectionSym}NFT`;
 
             // Step 1: Upload audio + cover to IPFS as a folder
-            setMintStep('Uploading assets to IPFS...');
+            setMintStep('Uploading your song…');
             const pinataTags = {
                 artist: form.artist,
                 genre: form.genre || 'Unknown',
@@ -391,9 +397,9 @@ export default function UploadPage() {
 
             // Short-lived, pin-only upload key from the site's server (one
             // wallet signature); the master Pinata key never reaches the browser.
-            setMintStep('Authorizing upload... Sign in your wallet.');
+            setMintStep('Getting ready. If your wallet asks, approve it.');
             const pinAuth = await getUploadAuth({ publicKey: walletKeys.publicKey, walletKeys, isExtension: isExtensionWallet });
-            setMintStep('Uploading assets to IPFS...');
+            setMintStep('Uploading your song…');
 
             if (folderFiles.length > 0) {
                 const folder = await pinFolder(
@@ -457,7 +463,7 @@ export default function UploadPage() {
                 .filter((p) => p.address.trim() && p.pct > 0)
                 .map((p) => ({ address: p.address.trim(), weight: p.pct }));
             if (splitPayees.length > 0) {
-                setMintStep('Deploying royalty splitter contract (10 XRGE)... Sign in your wallet.');
+                setMintStep('Setting up payouts for your collaborators…');
                 try {
                     const { address: splitterAddr } = await deploySplitter(
                         rc,
@@ -467,8 +473,8 @@ export default function UploadPage() {
                     royaltyRecipient = splitterAddr;
                 } catch (splitErr) {
                     throw new Error(
-                        `Couldn't deploy the royalty splitter for your collaborators (${splitErr instanceof Error ? splitErr.message : String(splitErr)}). ` +
-                        'Nothing was minted. Try again, or remove the collaborator splits to mint without them.',
+                        `Couldn't set up payouts for your collaborators (${splitErr instanceof Error ? splitErr.message : String(splitErr)}). ` +
+                        'Your song wasn\'t released. Try again, or remove the collaborator payouts.',
                     );
                 }
             }
@@ -480,7 +486,7 @@ export default function UploadPage() {
             const secondaryRoyaltyBps = Math.round(Math.min(MAX_ROYALTY_PCT, Math.max(0, Number(form.secondaryRoyaltyPct) || 0)) * 100);
 
             // Step 3: Create NFT Collection on-chain
-            setMintStep('Creating master NFT collection...');
+            setMintStep('Registering your song…');
             const collectionOpts = {
                 symbol: collectionSymbol,
                 name: `${form.title} — ${form.artist}`,
@@ -501,11 +507,13 @@ export default function UploadPage() {
             const collectionId =
                 (createResult.data as { collection_id?: string })?.collection_id || collectionSymbol;
 
+            partlyDone = true;
+
             // Step 4: Wait for collection to be mined, then mint
-            setMintStep('Waiting for collection to confirm...');
+            setMintStep('Confirming…');
             await rc.nft.waitForCollection(collectionId, { timeoutMs: 30_000, pollMs: 1_000 });
 
-            setMintStep('Minting master NFT...');
+            setMintStep('Adding it to your wallet…');
             const mintOpts = {
                 collectionId,
                 name: form.title,
@@ -521,7 +529,7 @@ export default function UploadPage() {
             }
 
             // Step 5: Create the song token (fractionalization)
-            setMintStep('Creating song token...');
+            setMintStep('Making your song token…');
             const tokenOpts = {
                 name: `${form.title} Token`,
                 symbol: tokenSymbol,
@@ -537,7 +545,7 @@ export default function UploadPage() {
             }
 
             // Wait for the token to be mined before creating the pool
-            setMintStep('Waiting for token to confirm...');
+            setMintStep('Confirming your song token…');
             {
                 const deadline = Date.now() + 30_000;
                 let confirmed = false;
@@ -554,7 +562,7 @@ export default function UploadPage() {
             }
 
             // Step 6: Create DEX liquidity pool so the token is immediately tradeable
-            setMintStep('Creating liquidity pool...');
+            setMintStep('Opening token sales…');
             try {
                 const poolTokens = Math.floor(form.tokenSupply * (form.poolPct / 100));
                 const poolXrge = cost.pool;
@@ -566,7 +574,7 @@ export default function UploadPage() {
                 }
             } catch (poolErr) {
                 console.warn('Pool creation failed:', poolErr);
-                setMintStep('Token created! Pool will need to be created manually from the Trade page.');
+                setMintStep("Your song is out, but token sales didn't open. You can open them on the Trade page.");
                 await new Promise(r => setTimeout(r, 2000));
             }
 
@@ -574,7 +582,7 @@ export default function UploadPage() {
             let collectibleColId: string | undefined;
             let collectibleError: string | null = null;
             if (form.collectibleEnabled) {
-                setMintStep('Creating collectible collection...');
+                setMintStep('Making your cover collectible…');
                 try {
                     const colSymbol = `${baseCollectionSym}COL`;
                     // Native locked edition where the node supports it: the node
@@ -626,14 +634,14 @@ export default function UploadPage() {
             setMintResult({ collectionId, tokenId: '1', tokenSymbol, collectibleColId, collectibleError });
             setIsMinting(false);
             setMintSuccess(true);
+            refetch({ force: true }).catch(() => {});
             if (activeDraftId) { removeDraft(activeDraftId); }
         } catch (err) {
             setIsMinting(false);
-            setMintError(
-                err instanceof Error
-                    ? err.message
-                    : 'Transaction failed — check your balance and try again'
-            );
+            const why = err instanceof Error ? err.message : 'Something went wrong.';
+            setMintError(partlyDone
+                ? `Your release stopped partway (${why.replace(/\.$/, '')}). Some of it already went through and was paid for, so don't start over yet. Check your Library first.`
+                : why);
         }
     };
 
@@ -643,13 +651,11 @@ export default function UploadPage() {
             <div className="page-container">
                 <div className="empty-state" style={{ paddingTop: 120 }}>
                     <UploadIcon />
-                    <h3>Connect your wallet</h3>
+                    <h3>Release your music</h3>
                     <p style={{ marginBottom: 20 }}>
-                        Connect to <Term k="mint" /> your tracks as <Term k="nft">NFTs</Term> on RougeChain and create <Term k="songToken">song tokens</Term>.
+First you need a wallet. It's your account here: free, ready in seconds, no email.
                     </p>
-                    <button className="btn btn-primary" onClick={connect}>
-                        Connect Wallet
-                    </button>
+                    <Link to="/wallet" className="btn btn-primary">Get started</Link>
                 </div>
             </div>
         );
@@ -661,44 +667,20 @@ export default function UploadPage() {
             <div className="page-container">
                 <div className="mint-success">
                     <CheckCircle />
-                    <h3>Track Published Successfully</h3>
-                    <p style={{ marginBottom: 4 }}>
-                        "{form.title}" by {form.artist} is now live on RougeChain.
+                    <h3>Your song is out!</h3>
+                    <p style={{ marginBottom: 20 }}>
+                        "{form.title}" by {form.artist} is live on qRougee, and you own it.
+                        {mintResult.tokenSymbol ? ` Its song token is called ${mintResult.tokenSymbol}.` : ''}
                     </p>
-                    <div className="chain-info" style={{ margin: '20px 0', textAlign: 'left' }}>
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Master NFT</span>
-                            <span className="chain-info-value">{mintResult.collectionId} #{mintResult.tokenId}</span>
-                        </div>
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Song Token</span>
-                            <span className="chain-info-value">{mintResult.tokenSymbol} ({form.tokenSupply.toLocaleString()} supply)</span>
-                        </div>
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Royalty Split</span>
-                            <span className="chain-info-value">
-                                {form.royaltySplit.artist}% artist · {form.royaltySplit.tokenHolders}% holders · {form.royaltySplit.collaborators}% collabs · {form.royaltySplit.platform}% platform
-                            </span>
-                        </div>
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Play Gate</span>
-                            <span className="chain-info-value">Hold {form.playGateThreshold} {mintResult.tokenSymbol} for unlimited</span>
-                        </div>
-                        {mintResult.collectibleColId && (
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Collectible</span>
-                                <span className="chain-info-value">{mintResult.collectibleColId}</span>
-                            </div>
-                        )}
-                    </div>
                     {mintResult.collectibleError && (
                         <p role="alert" style={{ color: '#f87171', fontSize: '0.875rem', margin: '0 0 16px' }}>
                             {mintResult.collectibleError}
                         </p>
                     )}
-                    <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+                    <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+                        <Link to={`/track/${mintResult.collectionId}_${mintResult.tokenId}`} className="btn btn-primary">Go to your song</Link>
                         <button
-                            className="btn btn-primary"
+                            className="btn btn-secondary"
                             onClick={() => {
                                 setMintSuccess(false);
                                 setMintResult({});
@@ -713,9 +695,8 @@ export default function UploadPage() {
                                 setActiveDraftId(null);
                             }}
                         >
-                            Mint Another
+                            Release another
                         </button>
-                        <Link to="/" className="btn btn-secondary">Go Home</Link>
                     </div>
                 </div>
             </div>
@@ -723,13 +704,21 @@ export default function UploadPage() {
     }
 
     // ── Wizard ─────────────────────────────────────────────────────
+    const autoTicker = (form.title || 'TRACK').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10) || 'TRACK';
+    const poolTokens = Math.floor(form.tokenSupply * (form.poolPct / 100));
+    const firstPrice = poolTokens > 0 ? cost.pool / poolTokens : 0;
+    const firstPriceText = `${firstPrice.toLocaleString('en-US', { maximumSignificantDigits: 3 })} XRGE`;
+    const missingFirst = [!audioFile && 'your song', !form.title && 'a title', !form.artist && 'your artist name'].filter(Boolean) as string[];
+    const onMainnet = getNetwork().id === 'mainnet';
+
     return (
         <div className="page-container">
-            <h1 style={{ marginBottom: 8 }}>Mint a Track</h1>
-            <p className="text-muted" style={{ marginBottom: 24 }}>
-                Upload → Mint Master NFT → Configure Tokenomics → Publish · Balance: {balance} XRGE
-                <br />
-                Costs {cost.total.toLocaleString()} XRGE with your current settings ({cost.fees} in fees, {cost.pool.toLocaleString()} into your song's pool).
+            <h1 ref={topRef} style={{ marginBottom: 8, scrollMarginTop: 80 }}>Release a song</h1>
+            <p className="text-muted" style={{ marginBottom: 24, maxWidth: 600 }}>
+                It costs {cost.total.toLocaleString()} <Term k="xrge" /> with your current choices. You have {balance}.
+                {short > 0 && onMainnet && (
+                    <> <Link to="/apply" style={{ color: 'var(--tint)', fontWeight: 600 }}>New artist? Apply for free XRGE</Link></>
+                )}
             </p>
 
             {/* Step Progress */}
@@ -769,7 +758,7 @@ export default function UploadPage() {
                 )}
                 {activeDraftId && (
                     <span className="text-xs text-muted" style={{ marginLeft: 4 }}>
-                        Editing draft — auto-saves periodically
+                        Saved as you go
                     </span>
                 )}
             </div>
@@ -802,7 +791,7 @@ export default function UploadPage() {
                                     <Clock size={10} />
                                     {new Date(d.updatedAt).toLocaleDateString()} {new Date(d.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                     <span style={{ margin: '0 4px' }}>·</span>
-                                    Step {d.step + 1}/{STEPS.length}
+                                    Step {Math.min(d.step, LAST_STEP) + 1} of {STEPS.length}
                                     {d.audioFileName && <><span style={{ margin: '0 4px' }}>·</span>🎵 {d.audioFileName}</>}
                                 </div>
                             </div>
@@ -839,16 +828,16 @@ export default function UploadPage() {
             )}
 
             <div style={{ maxWidth: 600 }}>
-                {/* ── Step 0: Upload ─────────────────────────── */}
+                {/* ── Step 1: Your song ──────────────────────── */}
                 {step === 0 && (
                     <>
                         <div className="form-group">
-                            <label className="form-label">Audio File</label>
+                            <label className="form-label">Song file</label>
                             <div className="upload-area" onClick={() => document.getElementById('audio-upload')?.click()}>
                                 <Music />
-                                <p><strong>Click to upload</strong> or drag and drop</p>
+                                <p><strong>{audioFile ? 'Change song' : 'Choose your song'}</strong></p>
                                 <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                    {audioFile ? audioFile.name : 'MP3, WAV, FLAC up to 50MB'}
+                                    {audioFile ? audioFile.name : 'MP3, WAV or FLAC, up to 50MB'}
                                 </p>
                             </div>
                             <input id="audio-upload" type="file" style={{ display: 'none' }}
@@ -885,9 +874,7 @@ export default function UploadPage() {
                                         style={{ width: '100%', height: 40, borderRadius: 'var(--radius)' }}
                                     />
                                     {analyzing && (
-                                        <p className="text-xs text-muted" style={{ marginTop: 6 }}>
-                                            Analyzing audio — building waveform &amp; picking the hook…
-                                        </p>
+                                        <p className="text-xs text-muted" style={{ marginTop: 6 }}>Listening to your song…</p>
                                     )}
                                     {audioPeaks.length > 0 && (
                                         <div style={{ marginTop: 10 }}>
@@ -897,47 +884,35 @@ export default function UploadPage() {
                                                 previewStart={preview?.start}
                                                 previewEnd={preview?.end}
                                             />
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-                                                <span className="text-xs text-muted">
-                                                    Length {formatDuration(audioDuration)}
-                                                </span>
-                                                {preview && (
-                                                    <span className="text-xs" style={{ color: 'var(--accent)' }}>
-                                                        Hook {formatDuration(preview.start)}–{formatDuration(preview.end)}
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                                The highlighted window is the free preview hook — token-gated plays
-                                                stream this; holders get the full track. It also scores reels on RouGee.
-                                            </p>
+                                            {preview && (
+                                                <p className="text-xs text-muted" style={{ marginTop: 6 }}>
+                                                    The highlighted part ({formatDuration(preview.start)}–{formatDuration(preview.end)}) is
+                                                    the short clip people hear as a preview and in RouGee reels.
+                                                </p>
+                                            )}
                                         </div>
                                     )}
                                     {duplicate ? (
-                                        <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 'var(--radius)', background: 'rgba(248,113,113,0.12)', border: '1px solid rgba(248,113,113,0.4)' }}>
+                                        <div role="alert" style={{ marginTop: 10, padding: '10px 12px', borderRadius: 'var(--radius)', background: 'rgba(248,113,113,0.12)', border: '1px solid rgba(248,113,113,0.4)' }}>
                                             <p className="text-xs" style={{ color: '#f87171', margin: 0 }}>
-                                                ⚠ This exact audio is already minted as <strong>{duplicate.title}</strong> by {duplicate.artist}
-                                                {duplicate.mintDate ? ` on ${duplicate.mintDate}` : ''}.{' '}
-                                                <Link to={`/track/${duplicate.id}`} style={{ color: '#f87171', textDecoration: 'underline' }}>View the original</Link>
+                                                This song is already on qRougee as <strong>{duplicate.title}</strong> by {duplicate.artist}
+                                                {duplicate.mintDate ? `, released ${duplicate.mintDate}` : ''}.{' '}
+                                                <Link to={`/track/${duplicate.id}`} style={{ color: '#f87171', textDecoration: 'underline' }}>See it</Link>
                                             </p>
                                         </div>
-                                    ) : audioHash && !analyzing ? (
-                                        <p className="text-xs" style={{ color: '#34d399', marginTop: 8 }}>
-                                            ✓ Original — this master hasn't been minted on qRougee before.
-                                        </p>
                                     ) : null}
                                 </div>
                             )}
                         </div>
 
                         <div className="form-group">
-                            <label className="form-label">Cover Art</label>
+                            <label className="form-label">Cover art</label>
                             <div className="upload-area" onClick={() => document.getElementById('cover-upload')?.click()}
                                 style={{ padding: 24 }}>
                                 {coverPreviewUrl ? (
                                     <img
                                         src={coverPreviewUrl}
-                                        alt="Cover preview"
+                                        alt="Your cover"
                                         style={{
                                             width: 120, height: 120, objectFit: 'cover',
                                             borderRadius: 'var(--radius)', marginBottom: 8,
@@ -946,58 +921,30 @@ export default function UploadPage() {
                                 ) : (
                                     <UploadIcon />
                                 )}
-                                <p>{coverFile ? coverFile.name : 'Upload cover image (1:1 recommended)'}</p>
+                                <p>{coverFile ? 'Change cover' : 'Choose a square picture'}</p>
                             </div>
                             <input id="cover-upload" type="file" accept="image/*" style={{ display: 'none' }}
                                 onChange={e => setCoverFile(e.target.files?.[0] || null)} />
                         </div>
 
                         <div className="form-group">
-                            <label className="form-label">Track Title *</label>
-                            <input type="text" className="form-input" placeholder="Enter track title"
-                                value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} required />
+                            <label className="form-label" htmlFor="up-title">Song title</label>
+                            <input id="up-title" type="text" className="form-input"
+                                value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
                         </div>
 
                         <div className="form-group">
-                            <label className="form-label">Artist Name *</label>
-                            <input type="text" className="form-input" placeholder="Enter artist name"
-                                value={form.artist} onChange={e => setForm({ ...form, artist: e.target.value })} required />
+                            <label className="form-label" htmlFor="up-artist">Artist name</label>
+                            <input id="up-artist" type="text" className="form-input"
+                                value={form.artist} onChange={e => setForm({ ...form, artist: e.target.value })} />
+                            <p className="form-hint">Check the spelling. It can't be changed after release.</p>
                         </div>
 
                         <div className="form-group">
-                            <label className="form-label">
-                                Song Ticker
-                                <span className="text-xs text-muted" style={{ fontWeight: 400, marginLeft: 6 }}>
-                                    (like a stock symbol for your track)
-                                </span>
-                            </label>
-                            <div style={{ position: 'relative' }}>
-                                <input type="text" className="form-input"
-                                    placeholder={form.title
-                                        ? `Will use: ${(form.title).replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8) || 'TRACK'}`
-                                        : 'Enter title first...'}
-                                    value={form.ticker}
-                                    onChange={e => setForm({ ...form, ticker: e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8) })}
-                                    maxLength={8}
-                                    style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}
-                                />
-                            </div>
-                            <p className="text-xs text-muted" style={{ marginTop: 6, lineHeight: 1.4 }}>
-                                A short unique name for your song on-chain. Think stock tickers:
-                                <strong> MOONBEAT</strong>, <strong>NEONDRP</strong>, <strong>VIBES</strong>.
-                                {!form.ticker && form.title && (
-                                    <span> Leave blank to use <strong>
-                                        {form.title.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8) || 'TRACK'}
-                                    </strong>.</span>
-                                )}
-                            </p>
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">Genre</label>
-                            <select className="form-input" value={form.genre}
+                            <label className="form-label" htmlFor="up-genre">Genre (optional)</label>
+                            <select id="up-genre" className="form-input" value={form.genre}
                                 onChange={e => setForm({ ...form, genre: e.target.value })}>
-                                <option value="">Select a genre</option>
+                                <option value="">Choose a genre</option>
                                 {GENRES.map(g => (
                                     <option key={g} value={g}>{g}</option>
                                 ))}
@@ -1005,620 +952,316 @@ export default function UploadPage() {
                         </div>
 
                         <div className="form-group">
-                            <label className="form-label">Collaborators</label>
-                            <input type="text" className="form-input" placeholder="Comma-separated wallet addresses"
-                                value={form.collaborators} onChange={e => setForm({ ...form, collaborators: e.target.value })} />
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">Description</label>
-                            <textarea className="form-input" placeholder="Tell listeners about this track..."
+                            <label className="form-label" htmlFor="up-about">About this song (optional)</label>
+                            <textarea id="up-about" className="form-input" placeholder="What's the story behind it?"
                                 value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={3} />
                         </div>
                     </>
                 )}
 
-                {/* ── Step 1: Mint NFT Review ───────────────── */}
+                {/* ── Step 2: Listening and support ──────────── */}
                 {step === 1 && (
                     <>
-                        <h3 style={{ marginBottom: 16 }}>
-                            <Settings size={18} style={{ verticalAlign: -3, marginRight: 6 }} />
-                            Master NFT Preview
-                        </h3>
-                        <div className="chain-info" style={{ marginBottom: 24 }}>
-                            <div className="chain-info-title">Transaction Details</div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Network</span>
-                                <span className="chain-info-value">RougeChain {getNetwork().label}</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Action</span>
-                                <span className="chain-info-value">createCollection + mint</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Song</span>
-                                <span className="chain-info-value">{form.title} — {form.artist}</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">NFT Type</span>
-                                <span className="chain-info-value">1-of-1 Master Rights NFT</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Signature</span>
-                                <span className="chain-info-value">ML-DSA-65 (post-quantum)</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Audio</span>
-                                <span className="chain-info-value">{audioFile ? audioFile.name : 'None'}</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Cover</span>
-                                <span className="chain-info-value">{coverFile ? coverFile.name : 'None'}</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Est. Cost</span>
-                                <span className="chain-info-value">{FEE_COLLECTION + FEE_MINT} XRGE</span>
-                            </div>
-                        </div>
-                        <p className="text-sm text-muted">
-                            This NFT represents the master ownership and royalty rights for this track.
-                            It will be minted to your wallet and can be used to configure tokenomics.
-                        </p>
-                    </>
-                )}
-
-                {/* ── Step 2: Tokenomics Config ─────────────── */}
-                {step === 2 && (
-                    <>
-                        <h3 style={{ marginBottom: 16 }}>
-                            <Coins size={18} style={{ verticalAlign: -3, marginRight: 6 }} />
-                            Configure Song Tokenomics
-                        </h3>
-
-                        <div className="form-group">
-                            <label className="form-label">Token Ticker</label>
-                            <input type="text" className="form-input"
-                                value={form.ticker}
-                                onChange={e => setForm({ ...form, ticker: e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10) })}
-                                placeholder={(form.title || 'TRACK').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10)}
-                                maxLength={10} />
-                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                The on-chain ticker for your song token (e.g. STRESS, MOONLIGHT). Max 10 characters.
-                                {!form.ticker && form.title && (
-                                    <span> Default: <strong>{form.title.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10)}</strong></span>
-                                )}
-                            </p>
+                        <h3 style={{ marginBottom: 12 }}>Who can listen?</h3>
+                        <div role="radiogroup" aria-label="Who can listen?" style={{ marginBottom: 28 }}>
+                            <Choice
+                                on={form.freeStream}
+                                onPick={() => setForm({ ...form, freeStream: true })}
+                                title="Everyone, free"
+                                text="Anyone can play it as much as they like. Best for getting heard."
+                            />
+                            <Choice
+                                on={!form.freeStream}
+                                onPick={() => setForm({ ...form, freeStream: false })}
+                                title="Supporters"
+                                text={`Everyone gets 3 free plays. After that, they need ${Math.max(1, form.playGateThreshold).toLocaleString()} of your song tokens to keep listening.`}
+                            />
                         </div>
 
-                        <div className="form-group">
-                            <label className="form-label">Total Token Supply</label>
-                            <input type="number" className="form-input"
-                                value={form.tokenSupply}
-                                onChange={e => setForm({ ...form, tokenSupply: parseInt(e.target.value) || 0 })}
-                                min={1000} max={100_000_000} />
-                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                Song tokens represent fractional participation in this track's ecosystem.
-                            </p>
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">
-                                Royalty Split {splitTotal !== 100 && (
-                                    <span style={{ color: '#f87171', marginLeft: 8 }}>
-                                        (total: {splitTotal}% — must equal 100%)
-                                    </span>
-                                )}
-                            </label>
-                            <div className="split-grid">
-                                <div className="split-item">
-                                    <label className="text-xs">Artist %</label>
-                                    <input type="number" className="form-input" min={0} max={100}
-                                        value={form.royaltySplit.artist}
-                                        onChange={e => updateSplit('artist', parseInt(e.target.value) || 0)} />
-                                </div>
-                                <div className="split-item">
-                                    <label className="text-xs">Token Holders %</label>
-                                    <input type="number" className="form-input" min={0} max={100}
-                                        value={form.royaltySplit.tokenHolders}
-                                        onChange={e => updateSplit('tokenHolders', parseInt(e.target.value) || 0)} />
-                                </div>
-                                <div className="split-item">
-                                    <label className="text-xs">Collaborators %</label>
-                                    <input type="number" className="form-input" min={0} max={100}
-                                        value={form.royaltySplit.collaborators}
-                                        onChange={e => updateSplit('collaborators', parseInt(e.target.value) || 0)} />
-                                </div>
-                                <div className="split-item">
-                                    <label className="text-xs">Platform %</label>
-                                    <input type="number" className="form-input" min={0} max={100}
-                                        value={form.royaltySplit.platform}
-                                        onChange={e => updateSplit('platform', parseInt(e.target.value) || 0)} />
-                                </div>
-                            </div>
-                            {/* Visual bar */}
-                            {splitTotal === 100 && (
-                                <div className="split-bar">
-                                    <div style={{ width: `${form.royaltySplit.artist}%`, background: 'var(--accent)' }}
-                                        title={`Artist ${form.royaltySplit.artist}%`} />
-                                    <div style={{ width: `${form.royaltySplit.tokenHolders}%`, background: '#8b5cf6' }}
-                                        title={`Holders ${form.royaltySplit.tokenHolders}%`} />
-                                    <div style={{ width: `${form.royaltySplit.collaborators}%`, background: '#06b6d4' }}
-                                        title={`Collabs ${form.royaltySplit.collaborators}%`} />
-                                    <div style={{ width: `${form.royaltySplit.platform}%`, background: '#64748b' }}
-                                        title={`Platform ${form.royaltySplit.platform}%`} />
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">Secondary-sale royalty %</label>
-                            <input type="number" className="form-input" min={0} max={25} step={0.5}
-                                value={form.secondaryRoyaltyPct}
-                                onChange={e => setForm({ ...form, secondaryRoyaltyPct: Math.min(MAX_ROYALTY_PCT, Math.max(0, parseFloat(e.target.value) || 0)) })} />
-                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                The royalty you earn on every <strong>resale</strong> of the master &amp; collectibles —
-                                separate from the revenue split above. Industry standard is 5–10%.
-                            </p>
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">
-                                Collaborator royalty splits{' '}
-                                <span className="text-xs text-muted">(optional — real per-address payouts)</span>
-                                {form.royaltyPayees.length > 0 && payeesTotal !== 100 && (
-                                    <span style={{ color: '#f87171', marginLeft: 8 }}>
-                                        (total: {payeesTotal}% — must equal 100%)
-                                    </span>
-                                )}
-                            </label>
-                            <p className="text-xs text-muted" style={{ margin: '0 0 10px' }}>
-                                Split every royalty among collaborators. When set, an on-chain splitter contract is
-                                deployed at mint and set as the royalty recipient, so payouts fan automatically —
-                                no manual distribution. Leave empty to keep all royalties yourself.
-                            </p>
-                            {form.royaltyPayees.map((p, i) => (
-                                <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'flex-start' }}>
-                                    <input
-                                        className="form-input"
-                                        placeholder="rouge1… address"
-                                        value={p.address}
-                                        onChange={e => updatePayee(i, { address: e.target.value })}
-                                        style={{ flex: 2, fontFamily: 'monospace', fontSize: '0.72rem' }}
-                                    />
-                                    <input
-                                        className="form-input"
-                                        placeholder="label (optional)"
-                                        value={p.name || ''}
-                                        onChange={e => updatePayee(i, { name: e.target.value })}
-                                        style={{ flex: 1, fontSize: '0.72rem' }}
-                                    />
-                                    <input
-                                        type="number"
-                                        className="form-input"
-                                        min={0}
-                                        max={100}
-                                        value={p.pct}
-                                        onChange={e => updatePayee(i, { pct: parseInt(e.target.value) || 0 })}
-                                        style={{ width: 70 }}
-                                    />
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary"
-                                        onClick={() => removePayee(i)}
-                                        style={{ padding: '6px 10px' }}
-                                        aria-label="Remove collaborator"
-                                    >
-                                        <Trash2 size={14} />
-                                    </button>
-                                </div>
-                            ))}
-                            <button type="button" className="btn btn-secondary" style={{ fontSize: '0.8rem' }} onClick={addPayee}>
-                                + Add collaborator
-                            </button>
-                        </div>
-
-                        <div className="form-group">
-                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
-                                <input
-                                    type="checkbox"
-                                    checked={form.freeStream}
-                                    onChange={e => setForm({ ...form, freeStream: e.target.checked })}
-                                    style={{ width: 18, height: 18, marginTop: 2, flexShrink: 0, cursor: 'pointer' }}
-                                />
-                                <span>
-                                    <span className="form-label" style={{ display: 'block' }}>Free streaming</span>
-                                    <span className="text-xs text-muted">
-                                        Unlimited free plays for everyone — no token needed to listen. Your song token is
-                                        still created for trading &amp; royalties. Great for discovery.
-                                    </span>
-                                </span>
-                            </label>
-                        </div>
-
-                        <div className="form-group" style={form.freeStream ? { opacity: 0.45, pointerEvents: 'none' } : undefined}>
-                            <label className="form-label">Play Gate (tokens required for unlimited streaming)</label>
-                            <input type="number" className="form-input"
-                                value={form.playGateThreshold}
-                                onChange={e => setForm({ ...form, playGateThreshold: parseInt(e.target.value) || 0 })}
-                                min={0} disabled={form.freeStream} />
-                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                {form.freeStream
-                                    ? 'Disabled — this track streams free for everyone.'
-                                    : 'First 3 plays are free. Users need this many tokens for unlimited plays. Set 0 to disable.'}
-                            </p>
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">Premium Access (tokens for exclusive content)</label>
-                            <input type="number" className="form-input"
-                                value={form.premiumThreshold}
-                                onChange={e => setForm({ ...form, premiumThreshold: parseInt(e.target.value) || 0 })}
-                                min={0} />
-                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                Hold this many tokens to unlock stems, remixes, and behind-the-scenes content.
-                            </p>
-                        </div>
-
-                        <h3 style={{ marginTop: 32, marginBottom: 16 }}>
-                            <Coins size={18} style={{ verticalAlign: -3, marginRight: 6 }} />
-                            Liquidity Pool
-                        </h3>
+                        <h3 style={{ marginBottom: 8 }}>Your <Term k="songToken">song token</Term></h3>
                         <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
-                            A DEX pool makes your token tradeable immediately after launch. You set how many tokens
-                            go into the pool and how much XRGE to pair them with — this determines the starting price.
+                            Every song comes with its own token, a coin fans can buy to support it. You keep{' '}
+                            {(form.tokenSupply - poolTokens).toLocaleString()} and {poolTokens.toLocaleString()} go on sale.
                         </p>
+                        <NumberField
+                            id="up-pool"
+                            label="XRGE to start sales with"
+                            value={cost.pool}
+                            min={MIN_POOL_XRGE}
+                            onChange={poolXrge => setForm(f => ({ ...f, poolXrge }))}
+                            hint={`This sits beside the tokens on sale and sets the first price: ${firstPriceText} each. More makes the price steadier. The least you can put in is ${MIN_POOL_XRGE}.`}
+                        />
 
-                        <div className="form-group">
-                            <label className="form-label">% of supply into pool</label>
-                            <input type="number" className="form-input"
+                        <details className="more-options" open={showMore} onToggle={e => setShowMore(e.currentTarget.open)}>
+                            <summary>More options</summary>
+                            <p className="text-sm text-muted" style={{ margin: '4px 0 20px' }}>You can skip all of this. The usual settings are already filled in.</p>
+
+                            {!form.freeStream && (
+                                <NumberField id="up-gate" label="Song tokens needed to keep listening" min={1}
+                                    value={Math.max(1, form.playGateThreshold)}
+                                    onChange={playGateThreshold => setForm(f => ({ ...f, playGateThreshold }))} />
+                            )}
+                            <NumberField id="up-premium" label="Song tokens needed for extras" min={0}
+                                value={form.premiumThreshold}
+                                onChange={premiumThreshold => setForm(f => ({ ...f, premiumThreshold }))}
+                                hint="For things like stems, remixes and behind-the-scenes." />
+
+                            <div className="form-group">
+                                <label className="form-label" htmlFor="up-ticker">Short name for your song token</label>
+                                <input id="up-ticker" type="text" className="form-input"
+                                    value={form.ticker}
+                                    onChange={e => setForm({ ...form, ticker: e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10) })}
+                                    placeholder={autoTicker}
+                                    maxLength={10} />
+                                <p className="form-hint">Up to 10 letters or numbers. Leave it empty to use {autoTicker}.</p>
+                            </div>
+                            <NumberField id="up-supply" label="How many song tokens to make" min={1000} max={100_000_000}
+                                value={form.tokenSupply}
+                                onChange={tokenSupply => setForm(f => ({ ...f, tokenSupply }))} />
+                            <NumberField id="up-pct" label="Percent of tokens to put on sale" min={1} max={50}
                                 value={form.poolPct}
-                                onChange={e => setForm({ ...form, poolPct: Math.min(50, Math.max(1, parseInt(e.target.value) || 1)) })}
-                                min={1} max={50} />
-                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                {Math.floor(form.tokenSupply * (form.poolPct / 100)).toLocaleString()} tokens will go into the pool ({form.poolPct}% of {form.tokenSupply.toLocaleString()}).
-                                The rest stay in your wallet.
-                            </p>
-                        </div>
+                                onChange={poolPct => setForm(f => ({ ...f, poolPct }))} />
 
-                        <div className="form-group">
-                            <label className="form-label">XRGE to pair</label>
-                            <input type="number" className="form-input"
-                                value={form.poolXrge}
-                                onChange={e => setForm({ ...form, poolXrge: Math.max(10, parseInt(e.target.value) || 10) })}
-                                min={10} />
-                            <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                More XRGE = higher starting price and more stable trading. This comes from your wallet balance.
-                            </p>
-                        </div>
+                            <NumberField id="up-resale" label="Your cut when it's resold (%)" min={0} max={MAX_ROYALTY_PCT} decimals
+                                value={form.secondaryRoyaltyPct}
+                                onChange={secondaryRoyaltyPct => setForm(f => ({ ...f, secondaryRoyaltyPct }))}
+                                hint="Paid to you each time this song or its collectibles are resold. Most artists choose 5 to 10." />
 
-                        {(() => {
-                            const poolTokens = Math.floor(form.tokenSupply * (form.poolPct / 100));
-                            const pricePerToken = poolTokens > 0 ? form.poolXrge / poolTokens : 0;
-                            const fdv = pricePerToken * form.tokenSupply;
-                            return (
-                                <div style={{
-                                    padding: '14px 16px', borderRadius: 'var(--radius)',
-                                    background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)',
-                                    marginBottom: 16,
-                                }}>
-                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-                                        Pool Preview
-                                    </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                        <div>
-                                            <div className="text-xs text-muted">Starting Price</div>
-                                            <div style={{ fontSize: '1rem', fontWeight: 600 }}>
-                                                {pricePerToken >= 0.001 ? pricePerToken.toFixed(4) : pricePerToken.toExponential(2)} XRGE
-                                            </div>
+                            <div className="form-group">
+                                <label className="form-label">How earnings are shared (%)</label>
+                                <div className="split-grid">
+                                    {([['artist', 'You'], ['tokenHolders', 'Token holders'], ['collaborators', 'Collaborators'], ['platform', 'qRougee']] as const).map(([k, label]) => (
+                                        <div className="split-item" key={k}>
+                                            <label className="text-xs" htmlFor={`up-split-${k}`}>{label}</label>
+                                            <input id={`up-split-${k}`} type="number" className="form-input" min={0} max={100}
+                                                value={form.royaltySplit[k]}
+                                                onChange={e => updateSplit(k, parseInt(e.target.value) || 0)} />
                                         </div>
-                                        <div>
-                                            <div className="text-xs text-muted">Fully Diluted Value</div>
-                                            <div style={{ fontSize: '1rem', fontWeight: 600 }}>
-                                                {fdv >= 1 ? fdv.toLocaleString(undefined, { maximumFractionDigits: 0 }) : fdv.toFixed(4)} XRGE
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <div className="text-xs text-muted">Pool Tokens</div>
-                                            <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>{poolTokens.toLocaleString()}</div>
-                                        </div>
-                                        <div>
-                                            <div className="text-xs text-muted">Pool XRGE</div>
-                                            <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>{form.poolXrge.toLocaleString()}</div>
-                                        </div>
-                                    </div>
+                                    ))}
                                 </div>
-                            );
-                        })()}
-                    </>
-                )}
+                                {splitTotal !== 100 && <p className="form-hint" style={{ color: '#f87171' }}>These add up to {splitTotal}. They need to add up to 100.</p>}
+                            </div>
 
-                {/* ── Step 3: Collectible Config ─────────────── */}
-                {step === 3 && (
-                    <>
-                        <h3 style={{ marginBottom: 16 }}>
-                            <Settings size={18} style={{ verticalAlign: -3, marginRight: 6 }} />
-                            Album Cover Collectible
-                        </h3>
-                        <p className="text-sm text-muted" style={{ marginBottom: 20 }}>
-                            Let fans mint the album cover as a collectible NFT. Token holders can get free or discounted mints.
-                        </p>
+                            <div className="form-group">
+                                <label className="form-label" htmlFor="up-credits">Credits</label>
+                                <input id="up-credits" type="text" className="form-input" placeholder="Producer, featured artist…"
+                                    value={form.collaborators} onChange={e => setForm({ ...form, collaborators: e.target.value })} />
+                            </div>
 
-                        <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <label style={{
-                                position: 'relative', display: 'inline-block', width: 44, height: 24,
-                                cursor: 'pointer',
-                            }}>
+                            <div className="form-group">
+                                <label className="form-label">Pay collaborators automatically</label>
+                                <p className="form-hint" style={{ margin: '0 0 10px' }}>
+                                    Splits your resale cut between people for you. Add everyone who gets paid, yourself included. Costs {FEE_SPLITTER} XRGE more.
+                                </p>
+                                {form.royaltyPayees.map((p, i) => (
+                                    <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                                        <input
+                                            className="form-input"
+                                            placeholder="Wallet address (rouge1…)"
+                                            aria-label="Wallet address"
+                                            value={p.address}
+                                            onChange={e => updatePayee(i, { address: e.target.value })}
+                                            style={{ flex: '1 1 100%' }}
+                                        />
+                                        <input
+                                            className="form-input"
+                                            placeholder="Name"
+                                            aria-label="Name"
+                                            value={p.name || ''}
+                                            onChange={e => updatePayee(i, { name: e.target.value })}
+                                            style={{ flex: 1, minWidth: 0 }}
+                                        />
+                                        <input
+                                            type="number"
+                                            className="form-input"
+                                            aria-label="Percent"
+                                            min={0}
+                                            max={100}
+                                            value={p.pct}
+                                            onChange={e => updatePayee(i, { pct: parseInt(e.target.value) || 0 })}
+                                            style={{ width: 80 }}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary"
+                                            onClick={() => removePayee(i)}
+                                            style={{ padding: '6px 12px' }}
+                                            aria-label="Remove this person"
+                                        >
+                                            <Trash2 size={14} />
+                                        </button>
+                                    </div>
+                                ))}
+                                {form.royaltyPayees.length > 0 && payeesTotal !== 100 && (
+                                    <p className="form-hint" style={{ color: '#f87171', marginBottom: 8 }}>These add up to {payeesTotal}%. They need to add up to 100%.</p>
+                                )}
+                                <button type="button" className="btn btn-secondary" onClick={addPayee}>Add a person</button>
+                            </div>
+
+                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', marginBottom: 16 }}>
                                 <input type="checkbox" checked={form.collectibleEnabled}
                                     onChange={e => setForm({ ...form, collectibleEnabled: e.target.checked })}
-                                    style={{ opacity: 0, width: 0, height: 0 }} />
-                                <span style={{
-                                    position: 'absolute', inset: 0, borderRadius: 12,
-                                    background: form.collectibleEnabled ? 'var(--accent)' : 'var(--border)',
-                                    transition: 'background .2s',
-                                }}>
-                                    <span style={{
-                                        position: 'absolute', left: form.collectibleEnabled ? 22 : 2,
-                                        top: 2, width: 20, height: 20, borderRadius: '50%',
-                                        background: '#fff', transition: 'left .2s',
-                                    }} />
+                                    style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0 }} />
+                                <span>
+                                    <span style={{ display: 'block', fontWeight: 500 }}>Sell your cover art as a collectible</span>
+                                    <span className="form-hint">Fans can buy a copy of the cover to own. Costs {FEE_COLLECTION} XRGE more.</span>
                                 </span>
                             </label>
-                            <span style={{ fontWeight: 500 }}>Enable collectible minting</span>
-                        </div>
 
-                        {form.collectibleEnabled && (
-                            <>
-                                <div className="form-group">
-                                    <label className="form-label">Max Supply</label>
-                                    <input type="number" className="form-input"
+                            {form.collectibleEnabled && (
+                                <>
+                                    <NumberField id="up-col-price" label="Price of each copy (XRGE)" min={0} decimals
+                                        value={form.collectibleMintPrice}
+                                        onChange={collectibleMintPrice => setForm(f => ({ ...f, collectibleMintPrice }))} />
+                                    <NumberField id="up-col-max" label="How many copies can be sold" min={0}
                                         value={form.collectibleMaxSupply}
-                                        onChange={e => setForm({ ...form, collectibleMaxSupply: Math.max(0, parseInt(e.target.value) || 0) })}
-                                        min={0} />
-                                    <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                        Maximum number of collectible mints. Set 0 for unlimited{nativeLock ? ` (an on-chain locked edition needs a cap, so 0 means ${LOCKED_DEFAULT_MAX_SUPPLY.toLocaleString()})` : ''}.
-                                    </p>
-                                    <p className="text-xs" style={{ marginTop: 4, color: nativeLock ? '#4ade80' : undefined }}>
-                                        {nativeLock
-                                            ? (coverFile
-                                                ? 'Locked on chain: every mint is a copy of your cover, enforced by the network.'
-                                                : 'Add cover art to lock the edition on chain.')
-                                            : 'Every mint is a copy of your cover (enforced by qRougee; on-chain locking is not live on this network yet).'}
-                                    </p>
+                                        onChange={collectibleMaxSupply => setForm(f => ({ ...f, collectibleMaxSupply }))}
+                                        hint={nativeLock ? `0 means ${LOCKED_DEFAULT_MAX_SUPPLY.toLocaleString()}.` : '0 means no limit.'} />
                                     {lockedPreview && (
-                                        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 8 }}>
-                                            <img src={lockedPreview.uri} alt="On-chain version of your cover"
+                                        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 16 }}>
+                                            <img src={lockedPreview.uri} alt="The picture fans will own"
                                                 style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} />
                                             <p className="text-xs text-muted" style={{ margin: 0 }}>
-                                                This is the exact image stored on chain forever
-                                                ({(lockedPreview.bytes / 1024).toFixed(1)} of {LOCKED_IMAGE_MAX_BYTES / 1024} KB).
-                                                Your full-size cover is kept on IPFS, linked and fingerprinted (sha256) in the edition.
+                                                This is the exact picture that's saved forever. Your full-size cover is kept too.
                                             </p>
                                         </div>
                                     )}
                                     {lockedPreviewError && (
-                                        <p className="text-xs" role="alert" style={{ color: '#f87171', marginTop: 4 }}>{lockedPreviewError}</p>
+                                        <p className="text-xs" role="alert" style={{ color: '#f87171', marginBottom: 12 }}>{lockedPreviewError}</p>
                                     )}
-                                </div>
-
-                                <div className="form-group">
-                                    <label className="form-label">Mint Price (XRGE)</label>
-                                    <input type="number" className="form-input"
-                                        value={form.collectibleMintPrice}
-                                        onChange={e => setForm({ ...form, collectibleMintPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
-                                        min={0} step={0.1} />
-                                    <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                        Price per mint in XRGE. Revenue goes to the artist.
-                                    </p>
-                                </div>
-
-                                <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                    <label style={{
-                                        position: 'relative', display: 'inline-block', width: 44, height: 24,
-                                        cursor: 'pointer',
-                                    }}>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
                                         <input type="checkbox" checked={form.collectibleTokenGate}
                                             onChange={e => setForm({ ...form, collectibleTokenGate: e.target.checked })}
-                                            style={{ opacity: 0, width: 0, height: 0 }} />
-                                        <span style={{
-                                            position: 'absolute', inset: 0, borderRadius: 12,
-                                            background: form.collectibleTokenGate ? 'var(--accent)' : 'var(--border)',
-                                            transition: 'background .2s',
-                                        }}>
-                                            <span style={{
-                                                position: 'absolute', left: form.collectibleTokenGate ? 22 : 2,
-                                                top: 2, width: 20, height: 20, borderRadius: '50%',
-                                                background: '#fff', transition: 'left .2s',
-                                            }} />
-                                        </span>
+                                            style={{ width: 20, height: 20, flexShrink: 0 }} />
+                                        <span>Discount for people who hold your song token</span>
                                     </label>
-                                    <span style={{ fontWeight: 500 }}>Token holder discount</span>
-                                </div>
-
-                                {form.collectibleTokenGate && (
-                                    <div className="form-group">
-                                        <label className="form-label">Discount for token holders (%)</label>
-                                        <input type="number" className="form-input"
+                                    {form.collectibleTokenGate && (
+                                        <NumberField id="up-col-off" label="Discount (%)" min={0} max={100}
                                             value={form.collectibleDiscountPct}
-                                            onChange={e => setForm({ ...form, collectibleDiscountPct: Math.min(100, Math.max(0, parseInt(e.target.value) || 0)) })}
-                                            min={0} max={100} />
-                                        <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-                                            100% = free mint for holders. 50% = half price. Holders must have at least 1 song token.
-                                        </p>
-                                    </div>
-                                )}
-
-                                <div style={{
-                                    padding: '14px 16px', borderRadius: 'var(--radius)',
-                                    background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)',
-                                    marginBottom: 16,
-                                }}>
-                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-                                        Collectible Preview
-                                    </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                        <div>
-                                            <div className="text-xs text-muted">Supply</div>
-                                            <div style={{ fontSize: '1rem', fontWeight: 600 }}>
-                                                {form.collectibleMaxSupply > 0 ? form.collectibleMaxSupply.toLocaleString() : 'Unlimited'}
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <div className="text-xs text-muted">Public Price</div>
-                                            <div style={{ fontSize: '1rem', fontWeight: 600 }}>{form.collectibleMintPrice} XRGE</div>
-                                        </div>
-                                        <div>
-                                            <div className="text-xs text-muted">Holder Price</div>
-                                            <div style={{ fontSize: '1rem', fontWeight: 600 }}>
-                                                {form.collectibleTokenGate
-                                                    ? form.collectibleDiscountPct >= 100
-                                                        ? 'Free'
-                                                        : `${(form.collectibleMintPrice * (1 - form.collectibleDiscountPct / 100)).toFixed(2)} XRGE`
-                                                    : `${form.collectibleMintPrice} XRGE`}
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <div className="text-xs text-muted">Revenue To</div>
-                                            <div style={{ fontSize: '1rem', fontWeight: 600 }}>Artist</div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </>
-                        )}
+                                            onChange={collectibleDiscountPct => setForm(f => ({ ...f, collectibleDiscountPct }))}
+                                            hint="100 means free for them." />
+                                    )}
+                                </>
+                            )}
+                        </details>
                     </>
                 )}
 
-                {/* ── Step 4: Publish ───────────────────────── */}
-                {step === 4 && (
+                {/* ── Step 3: Release ───────────────────────── */}
+                {step === 2 && (
                     <>
-                        <h3 style={{ marginBottom: 16 }}>
-                            <Send size={18} style={{ verticalAlign: -3, marginRight: 6 }} />
-                            Ready to Publish
-                        </h3>
-                        <div className="chain-info" style={{ marginBottom: 24 }}>
-                            <div className="chain-info-title">Summary</div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Track</span>
-                                <span className="chain-info-value">{form.title} — {form.artist}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20 }}>
+                            {coverPreviewUrl
+                                ? <img src={coverPreviewUrl} alt="" style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 'var(--radius)', flexShrink: 0 }} />
+                                : <div style={{ width: 84, height: 84, borderRadius: 'var(--radius)', background: 'var(--bg-secondary)', display: 'grid', placeItems: 'center', flexShrink: 0 }}><Music /></div>}
+                            <div style={{ minWidth: 0 }}>
+                                <h3 style={{ margin: 0, overflowWrap: 'anywhere' }}>{form.title}</h3>
+                                <p className="text-muted" style={{ margin: '2px 0 0', overflowWrap: 'anywhere' }}>{form.artist}</p>
+                                <p className="text-sm text-muted" style={{ margin: '4px 0 0' }}>
+                                    {form.freeStream ? 'Free for everyone' : '3 free plays, then supporters'}
+                                </p>
                             </div>
+                        </div>
+
+                        <div className="chain-info release-cost" style={{ marginTop: 0, marginBottom: 16 }}>
                             <div className="chain-info-row">
-                                <span className="chain-info-label">Genre</span>
-                                <span className="chain-info-value">{form.genre || 'Unset'}</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Token Supply</span>
-                                <span className="chain-info-value">{form.tokenSupply.toLocaleString()}</span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Royalties</span>
-                                <span className="chain-info-value">
-                                    {form.royaltySplit.artist}% artist · {form.royaltySplit.tokenHolders}% holders · {form.royaltySplit.collaborators}% collabs · {form.royaltySplit.platform}% platform
-                                </span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Play Gate</span>
-                                <span className="chain-info-value">
-                                    {form.freeStream ? 'Free streaming' : form.playGateThreshold > 0 ? `${form.playGateThreshold} tokens` : 'Disabled'}
-                                </span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Pool Seed</span>
-                                <span className="chain-info-value">
-                                    {Math.floor(form.tokenSupply * (form.poolPct / 100)).toLocaleString()} tokens + {form.poolXrge.toLocaleString()} XRGE
-                                </span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Starting Price</span>
-                                <span className="chain-info-value">
-                                    {(() => {
-                                        const p = form.poolXrge / Math.floor(form.tokenSupply * (form.poolPct / 100));
-                                        return p >= 0.001 ? p.toFixed(4) : p.toExponential(2);
-                                    })()} XRGE/token
-                                </span>
-                            </div>
-                            {form.collectibleEnabled && (
-                                <>
-                                    <div className="chain-info-row">
-                                        <span className="chain-info-label">Collectible</span>
-                                        <span className="chain-info-value">
-                                            {form.collectibleMaxSupply > 0 ? `${form.collectibleMaxSupply} max` : 'Unlimited'} @ {form.collectibleMintPrice} XRGE
-                                            {form.collectibleTokenGate && form.collectibleDiscountPct >= 100 ? ' (free for holders)' : form.collectibleTokenGate ? ` (${form.collectibleDiscountPct}% off for holders)` : ''}
-                                        </span>
-                                    </div>
-                                </>
-                            )}
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Transactions</span>
-                                <span className="chain-info-value">
-                                    createCollection + mint + createToken + createPool{form.collectibleEnabled ? ' + collectibleCollection' : ''}
-                                </span>
-                            </div>
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Fees</span>
+                                <span className="chain-info-label">Release fee</span>
                                 <span className="chain-info-value">{cost.fees.toLocaleString()} XRGE</span>
                             </div>
                             <div className="chain-info-row">
-                                <span className="chain-info-label">Into your song's pool</span>
+                                <span className="chain-info-label">To start token sales</span>
                                 <span className="chain-info-value">{cost.pool.toLocaleString()} XRGE</span>
                             </div>
                             <div className="chain-info-row">
-                                <span className="chain-info-label">Total needed</span>
-                                <span className="chain-info-value">{cost.total.toLocaleString()} XRGE</span>
+                                <strong>Total</strong>
+                                <span className="chain-info-value"><strong>{cost.total.toLocaleString()} XRGE</strong></span>
+                            </div>
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">You have</span>
+                                <span className="chain-info-value">{balance} XRGE</span>
                             </div>
                         </div>
 
                         {short > 0 && !isMinting && (
-                            <p role="alert" className="text-sm" style={{ color: '#f87171', textAlign: 'center', marginBottom: 12 }}>
-                                You have {balance} XRGE. You need {short.toLocaleString()} more to publish
-                                {shownBalance >= cost.fees + MIN_POOL_XRGE ? `, or put less in the pool (${MIN_POOL_XRGE} minimum).` : '.'}
-                            </p>
+                            <div role="alert" style={{ textAlign: 'center', marginBottom: 14 }}>
+                                <p style={{ color: '#f87171', marginBottom: 6 }}>
+                                    You need {short.toLocaleString()} more XRGE
+                                    {shownBalance >= cost.fees + MIN_POOL_XRGE ? `, or go back and start sales with less (${MIN_POOL_XRGE} minimum).` : '.'}
+                                </p>
+                                {onMainnet && <Link to="/apply" className="btn btn-secondary">Apply for free XRGE</Link>}
+                            </div>
                         )}
 
-                        {!payeesValid && (
-                            <p className="text-xs" style={{ color: '#f87171', textAlign: 'center', marginBottom: 8 }}>
-                                Collaborator splits must total 100% and every address must be filled in.
+                        {(!payeesValid || splitTotal !== 100) && (
+                            <p role="alert" style={{ color: '#f87171', textAlign: 'center', marginBottom: 12 }}>
+                                Go back to More options: the shares there need to add up to 100, and everyone needs a wallet address.
                             </p>
                         )}
+                        <p className="text-sm text-muted" style={{ textAlign: 'center', marginBottom: 12 }}>
+                            Releases are permanent. You can't edit or delete a song afterwards.
+                        </p>
                         <button
                             className="btn btn-primary"
-                            disabled={isMinting || !payeesValid}
+                            disabled={isMinting || !payeesValid || splitTotal !== 100}
                             onClick={handlePublish}
                             style={{ width: '100%', padding: '14px 20px' }}
                         >
-                            {isMinting ? (
-                                <>
-                                    <Loader size={16} className="spin" />
-                                    {mintStep}
-                                </>
-                            ) : (
-                                <>
-                                    <Send size={16} />
-                                    Publish to RougeChain
-                                </>
-                            )}
+                            {isMinting ? <><Loader size={16} className="spin" /> {mintStep}</> : <><Send size={16} /> Release song</>}
                         </button>
                         <p className="text-xs text-muted" style={{ textAlign: 'center', marginTop: 8 }}>
-                            By publishing, you confirm ownership of this content. All transactions signed with ML-DSA-65.
+                            By releasing, you confirm this is your music.
                         </p>
+
+                        <details className="more-options">
+                            <summary>Technical details</summary>
+                            <div className="chain-info" style={{ marginTop: 8 }}>
+                                {([
+                                    ['Network', `RougeChain ${getNetwork().label}`],
+                                    ['What you get', '1-of-1 master NFT in your wallet'],
+                                    ['Song token', `${form.ticker || autoTicker}, ${form.tokenSupply.toLocaleString()} made`],
+                                    ['On sale', `${poolTokens.toLocaleString()} tokens + ${cost.pool.toLocaleString()} XRGE`],
+                                    ['First price', `${firstPriceText} per token`],
+                                    ['Resale royalty', `${form.secondaryRoyaltyPct}%`],
+                                    ['Transactions', `createCollection + mint + createToken + createPool${form.collectibleEnabled ? ' + collectible' : ''}`],
+                                    ['Signature', 'ML-DSA-65 (post-quantum)'],
+                                ] as const).map(([k, v]) => (
+                                    <div className="chain-info-row" key={k}>
+                                        <span className="chain-info-label">{k}</span>
+                                        <span className="chain-info-value">{v}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </details>
                     </>
                 )}
 
                 {/* ── Navigation ─────────────────────────────── */}
-                {step < 4 && (
-                    <div className="wizard-nav">
-                        {step > 0 && (
-                            <button className="btn btn-secondary" onClick={() => setStep(s => s - 1)}>
-                                <ChevronLeft size={16} /> Back
-                            </button>
-                        )}
-                        <div style={{ flex: 1 }} />
+                <div className="wizard-nav">
+                    {step > 0 && (
+                        <button className="btn btn-secondary" disabled={isMinting} onClick={() => setStep(s => s - 1)}>
+                            <ChevronLeft size={16} /> Back
+                        </button>
+                    )}
+                    <div style={{ flex: 1 }} />
+                    {step < LAST_STEP && (
                         <button
                             className="btn btn-primary"
                             disabled={!canProceed()}
-                            onClick={() => setStep(s => s + 1)}
+                            onClick={() => { setStep(s => s + 1); topRef.current?.scrollIntoView({ block: 'start' }); }}
                         >
                             Next <ChevronRight size={16} />
                         </button>
-                    </div>
+                    )}
+                </div>
+                {step === 0 && missingFirst.length > 0 && (
+                    <p className="text-sm text-muted" style={{ textAlign: 'right', marginTop: 8 }}>
+                        Still needed: {missingFirst.join(', ')}
+                    </p>
+                )}
+                {step === 1 && !canProceed() && (
+                    <p role="alert" className="text-sm" style={{ color: '#f87171', textAlign: 'right', marginTop: 8 }}>
+                        Check More options: shares need to add up to 100, and everyone needs a wallet address.
+                    </p>
                 )}
             </div>
 
@@ -1643,8 +1286,8 @@ export default function UploadPage() {
                         border: '1px solid var(--border)',
                     }}>
                         <Loader size={40} className="spin" style={{ color: 'var(--fg)', marginBottom: 20 }} />
-                        <h3 style={{ marginBottom: 8 }}>Publishing to RougeChain</h3>
-                        <p className="text-muted" style={{ marginBottom: 20, fontSize: '0.875rem' }}>{mintStep}</p>
+                        <h3 style={{ marginBottom: 8 }}>Releasing your song</h3>
+                        <p className="text-muted" style={{ marginBottom: 20, fontSize: '0.875rem' }}>{mintStep}<br />Keep this page open. It takes about a minute.</p>
                         <div style={{
                             height: 4, borderRadius: 2, background: 'var(--border)',
                             overflow: 'hidden',

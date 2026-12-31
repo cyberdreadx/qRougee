@@ -12,19 +12,24 @@ export interface SignedUploadAuth {
     public_key: string;
 }
 
-type Verify = (tx: { payload: never; signature: string; public_key: string }) => boolean;
+export type Verify = (tx: { payload: never; signature: string; public_key: string }) => boolean;
 
-export function checkUploadAuth(
+export const checkUploadAuth = (body: unknown, now: number, verify: Verify) =>
+    checkSigned(body, now, verify, UPLOAD_AUTH_TYPE);
+
+/** Checks a fresh wallet signature over a request of the given type. */
+export function checkSigned(
     body: unknown,
     now: number,
     verify: Verify,
+    type: string,
 ): { ok: true; from: string } | { ok: false; error: string } {
     const b = body as Partial<SignedUploadAuth> | null;
     if (!b || typeof b !== 'object' || !b.payload || typeof b.signature !== 'string' || typeof b.public_key !== 'string') {
         return { ok: false, error: 'Missing signed request' };
     }
     const p = b.payload;
-    if (p.type !== UPLOAD_AUTH_TYPE) return { ok: false, error: 'Wrong request type' };
+    if (p.type !== type) return { ok: false, error: 'Wrong request type' };
     if (p.from !== b.public_key) return { ok: false, error: 'payload.from must be the signing key' };
     if (typeof p.nonce !== 'string' || p.nonce.length < 8) return { ok: false, error: 'nonce required' };
     const ts = Number(p.timestamp);

@@ -30,6 +30,8 @@ const PlaylistsPage = lazy(() => import('./pages/Playlists'));
 const PlaylistDetail = lazy(() => import('./pages/Playlists').then(m => ({ default: m.PlaylistDetail })));
 const RoyaltyDashboard = lazy(() => import('./pages/RoyaltyDashboard'));
 const WalletPage = lazy(() => import('./pages/Wallet'));
+const Apply = lazy(() => import('./pages/Apply'));
+const Applications = lazy(() => import('./pages/Applications'));
 const Explorer = lazy(() => import('./pages/Explorer'));
 
 function RouteFallback() {
@@ -64,6 +66,8 @@ export default function App() {
                       <Route path="/playlists" element={<PlaylistsPage />} />
                       <Route path="/playlists/:id" element={<PlaylistDetail />} />
                       <Route path="/upload" element={<UploadPage />} />
+                      <Route path="/apply" element={<Apply />} />
+                      <Route path="/applications" element={<Applications />} />
                       <Route path="/track/:id" element={<TrackDetail />} />
                       <Route path="/artist/:id" element={<ArtistProfile />} />
                       <Route path="/trade" element={<TradePage />} />
