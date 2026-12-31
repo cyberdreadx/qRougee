@@ -1,7 +1,7 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { PLAY_COUNTED_EVENT } from '../utils/recordPlay';
 import { useState, useEffect, useCallback } from 'react';
-import { Play, Pause, ArrowLeft, Coins, Shield, Lock, ExternalLink, Heart, MessageCircle, Send, Trash2, Loader, EyeOff, Eye, Flame, Image as ImageIcon, Tag } from 'lucide-react';
+import { Play, Pause, ArrowLeft, ChevronLeft, ChevronDown, Share, Coins, Shield, Lock, ExternalLink, Heart, MessageCircle, Send, Trash2, Loader, EyeOff, Eye, Flame, Image as ImageIcon, Tag } from 'lucide-react';
 import { usePlayer } from '../hooks/usePlayer';
 import { useNftTracks } from '../hooks/useNftTracks';
 import { useWallet } from '../hooks/useWallet';
@@ -12,6 +12,9 @@ import { explorerUrl } from '../utils/explorer';
 import { useAnimeEntrance } from '../hooks/useAnimeEntrance';
 import AddToPlaylist from '../components/AddToPlaylist';
 import ArtistName from '../components/ArtistName';
+import SongMenu, { type SongMenuItem } from '../components/SongMenu';
+import SongWave from '../components/SongWave';
+import TrackRow from '../components/TrackRow';
 import CoverBackdrop from '../components/CoverBackdrop';
 import { pubkeyToAddress } from '@rougechain/sdk';
 import { getApiBase } from '../config/network';
@@ -62,7 +65,9 @@ function trackTraits(track: Track): { label: string; value: string }[] {
 export default function TrackDetail() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
-    const { play, pause, currentTrack, isPlaying } = usePlayer();
+    const { play, togglePlay, currentTrack, isPlaying } = usePlayer();
+    const [needWallet, setNeedWallet] = useState<string | null>(null);
+    const [shared, setShared] = useState(false);
     const { allTracksUnfiltered: nftTracks, playableTracks, isLoading: tracksLoading, refetch: refetchTracks } = useNftTracks();
     const { walletKeys, isExtensionWallet } = useWallet();
     const rc = useRougeChain();
@@ -569,489 +574,285 @@ export default function TrackDetail() {
 
     const isCurrent = currentTrack?.id === track.id;
     const isCurrentPlaying = isCurrent && isPlaying;
-    const relatedTracks = allTracks.filter(t => t.artist === track.artist && t.id !== track.id);
+    const relatedTracks = playableTracks.filter(t => t.artist === track.artist && t.id !== track.id);
+    const description = String(track.attributes?.description ?? '').trim();
+    const released = track.mintDate
+        ? new Date(`${track.mintDate}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+        : '';
+
+    // Already loaded? Resume where it was instead of starting over.
+    const togglePlayback = () => isCurrent ? togglePlay() : play(track, playableTracks);
+
+    const share = async () => {
+        const url = window.location.href;
+        if (navigator.share) {
+            await navigator.share({ title: `${track.title} by ${track.artist}`, url }).catch(() => { /* closed */ });
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(url);
+            setShared(true);
+            setTimeout(() => setShared(false), 2000);
+        } catch { /* clipboard blocked */ }
+    };
+
+    const menuItems: SongMenuItem[] = [
+        { label: 'Share', icon: <Share size={18} />, onSelect: share },
+        ...(track.collectionId ? [{
+            label: 'View on the explorer', icon: <ExternalLink size={18} />,
+            onSelect: () => { window.open(explorerUrl('collection', track.collectionId!), '_blank', 'noopener'); },
+        }] : []),
+        ...(isOwner ? [{
+            label: 'Sell or transfer', icon: <Tag size={18} />,
+            onSelect: () => { setSellOpen(true); setSellResult(null); },
+        }] : []),
+        ...(isCreator ? [
+            {
+                label: isHidden ? 'Show in the app' : 'Hide from the app', disabled: hideLoading,
+                icon: isHidden ? <Eye size={18} /> : <EyeOff size={18} />, onSelect: handleToggleHide,
+            },
+            { label: 'Burn NFT', icon: <Flame size={18} />, danger: true, onSelect: () => setBurnConfirmOpen(true) },
+        ] : []),
+    ];
 
     return (
-        <div className="page-container" ref={rootRef}>
-            <button className="btn btn-secondary" onClick={() => navigate(-1)} style={{ marginBottom: 24 }}>
-                <ArrowLeft size={16} /> Back
+        <div className="page-container song-page" ref={rootRef}>
+            <CoverBackdrop image={track.coverUrl} opacity={0.35} fade="bottom" />
+            <button className="song-back" onClick={() => navigate(-1)} aria-label="Back">
+                <ChevronLeft />
             </button>
 
-            <div className="track-detail-hero anime-stagger-item" style={{ position: 'relative', isolation: 'isolate' }}>
-                <CoverBackdrop image={track.coverUrl} opacity={0.4} fade="bottom" />
-                <div className="track-detail-cover" style={{ position: 'relative', zIndex: 1 }}>
-                    <img src={track.coverUrl} alt={track.title} />
-                </div>
-                <div className="track-detail-info" style={{ position: 'relative', zIndex: 1 }}>
-                    <div className="text-xs text-muted" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                        {track.tokenSymbol ? 'Tokenized Track' : 'Track'}
-                    </div>
+            <header className="song-head anime-stagger-item">
+                <img className="song-cover" src={track.coverUrl} alt="" />
+                <div className="song-head-text">
                     <h1>{track.title}</h1>
-                    <p className="track-detail-meta">
-                        <Link to={`/artist/${encodeURIComponent(track.artist)}`} style={{ fontWeight: 600 }}>
-                            <ArtistName creator={track.creator} fallback={track.artist} />
-                        </Link>
-                        <span>·</span>
-                        <span>{track.album}</span>
-                        <span>·</span>
-                        <span>{formatDuration(track.duration)}</span>
-                        {track.genre && <><span>·</span><span>{track.genre}</span></>}
-                    </p>
-                    <div className="track-detail-actions">
+                    <Link className="song-artist" to={`/artist/${encodeURIComponent(track.artist)}`}>
+                        <ArtistName creator={track.creator} fallback={track.artist} />
+                    </Link>
+                    <p className="song-meta">
                         {track.audioUrl && (
-                            <button
-                                className="btn btn-primary"
-                                onClick={() => isCurrentPlaying ? pause() : play(track, playableTracks)}
-                            >
-                                {isCurrentPlaying ? <Pause size={18} /> : <Play size={18} />}
-                                {isCurrentPlaying ? 'Pause' : 'Play'}
-                            </button>
+                            <span title={`${stats.plays.toLocaleString()} play${stats.plays !== 1 ? 's' : ''}`}>
+                                <Play size={11} fill="currentColor" aria-label="Plays" /> {stats.plays.toLocaleString()}
+                            </span>
                         )}
-                        {track.tokenSymbol && (
-                            <Link to={`/trade?token=${encodeURIComponent(track.tokenSymbol)}&direction=buy`} className="btn btn-secondary" data-tip="track-buy">
-                                <Coins size={16} /> Buy {track.tokenSymbol}
-                            </Link>
-                        )}
-                    </div>
-
-                    {/* Creator Controls */}
-                    {isCreator && (
-                        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                            <button
-                                className="btn btn-secondary"
-                                style={{ padding: '6px 14px', fontSize: '0.8rem' }}
-                                onClick={handleToggleHide}
-                                disabled={hideLoading}
-                            >
-                                {hideLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : isHidden ? <Eye size={14} /> : <EyeOff size={14} />}
-                                {isHidden ? 'Unhide' : 'Hide from App'}
-                            </button>
-                            <button
-                                className="btn btn-secondary"
-                                style={{ padding: '6px 14px', fontSize: '0.8rem', color: '#dc2626', borderColor: '#dc262640' }}
-                                onClick={() => setBurnConfirmOpen(true)}
-                            >
-                                <Flame size={14} /> Burn NFT
-                            </button>
-                        </div>
-                    )}
-
-                    {/* Burn confirmation dialog */}
-                    {burnConfirmOpen && (
-                        <div style={{
-                            marginTop: 12, padding: 16,
-                            border: '1px solid #dc262680', borderRadius: 'var(--radius)',
-                            background: 'rgba(220,38,38,0.05)',
-                        }}>
-                            <p style={{ margin: '0 0 12px', fontWeight: 600, color: '#dc2626' }}>
-                                Permanently burn this NFT?
-                            </p>
-                            <p className="text-sm text-muted" style={{ margin: '0 0 12px' }}>
-                                This action is <strong>irreversible</strong>. The NFT will be deleted from the chain forever.
-                            </p>
-                            <div style={{ display: 'flex', gap: 8 }}>
-                                <button className="btn btn-secondary" onClick={() => setBurnConfirmOpen(false)}>
-                                    Cancel
-                                </button>
-                                <button
-                                    className="btn btn-primary"
-                                    style={{ background: '#dc2626', borderColor: '#dc2626' }}
-                                    onClick={handleBurn}
-                                    disabled={burnLoading}
-                                >
-                                    {burnLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Flame size={14} />}
-                                    Yes, Burn Forever
-                                </button>
-                            </div>
-                        </div>
-                    )}
-
-                    {creatorMsg && (
-                        <p className="text-xs" role="alert" style={{ color: '#dc2626', marginTop: 8 }}>{creatorMsg}</p>
-                    )}
-
-                    {/* Owner: sell / transfer (declares a sale price so the chain pays royalties) */}
-                    {isOwner && (
-                        <div style={{ marginTop: 12 }}>
-                            {!sellOpen ? (
-                                <button
-                                    className="btn btn-secondary"
-                                    style={{ padding: '6px 14px', fontSize: '0.8rem' }}
-                                    onClick={() => { setSellOpen(true); setSellResult(null); }}
-                                >
-                                    <Tag size={14} /> Sell / Transfer
-                                </button>
-                            ) : (
-                                <div style={{
-                                    padding: 16, border: '1px solid var(--border)',
-                                    borderRadius: 'var(--radius)', background: 'var(--surface)',
-                                }}>
-                                    <p style={{ margin: '0 0 12px', fontWeight: 600 }}>Sell / transfer this track NFT</p>
-                                    <div style={{ marginBottom: 10 }}>
-                                        <label className="form-label" style={{ fontSize: '0.75rem' }}>Recipient address</label>
-                                        <input
-                                            className="form-input"
-                                            placeholder="rouge1… buyer address"
-                                            value={sellTo}
-                                            onChange={e => setSellTo(e.target.value)}
-                                            style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}
-                                        />
-                                    </div>
-                                    <div style={{ marginBottom: 10 }}>
-                                        <label className="form-label" style={{ fontSize: '0.75rem' }}>Sale price (XRGE)</label>
-                                        <input
-                                            className="form-input"
-                                            type="number"
-                                            min="0"
-                                            placeholder="0"
-                                            value={sellPrice}
-                                            onChange={e => setSellPrice(e.target.value)}
-                                        />
-                                    </div>
-                                    {(() => {
-                                        const price = parseFloat(sellPrice);
-                                        const bps = saleRoyaltyBps ?? 0;
-                                        if (isNaN(price) || price <= 0 || bps <= 0) return null;
-                                        const royalty = (price * bps) / 10000;
-                                        return (
-                                            <p className="text-sm text-muted" style={{ margin: '0 0 12px' }}>
-                                                Creator royalty ({(bps / 100).toFixed(bps % 100 ? 2 : 0)}%):{' '}
-                                                <strong>{royalty.toLocaleString()} XRGE</strong> will be deducted from you
-                                                on top of the 1 XRGE transfer fee.
-                                            </p>
-                                        );
-                                    })()}
-                                    <p className="text-sm text-muted" style={{ margin: '0 0 12px', fontSize: '0.7rem' }}>
-                                        Note: the buyer's payment is arranged separately — this action transfers
-                                        ownership and pays the on-chain royalty. There is no escrow.
-                                    </p>
-                                    {sellResult && (
-                                        <p style={{
-                                            margin: '0 0 12px', fontSize: '0.8rem', fontWeight: 500,
-                                            color: sellResult.includes('Transferred') ? '#16a34a' : '#dc2626',
-                                        }}>
-                                            {sellResult}
-                                        </p>
-                                    )}
-                                    <div style={{ display: 'flex', gap: 8 }}>
-                                        <button
-                                            className="btn btn-primary"
-                                            onClick={handleSell}
-                                            disabled={sellLoading || !sellTo.trim() || !(parseFloat(sellPrice) >= 0)}
-                                        >
-                                            {sellLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Tag size={14} />}
-                                            Confirm transfer
-                                        </button>
-                                        <button
-                                            className="btn btn-secondary"
-                                            onClick={() => { setSellOpen(false); setSellResult(null); }}
-                                            disabled={sellLoading}
-                                        >
-                                            Cancel
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    {isHidden && (
-                        <div style={{
-                            marginTop: 12, padding: '8px 14px',
-                            background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.3)',
-                            borderRadius: 'var(--radius)', fontSize: '0.8125rem', color: '#eab308',
-                            display: 'flex', alignItems: 'center', gap: 6,
-                        }}>
-                            <EyeOff size={14} /> This track is hidden from the public feed
-                        </div>
-                    )}
+                        {track.duration > 0 && <span>{formatDuration(track.duration)}</span>}
+                        {released && <span>{released}</span>}
+                        {track.genre && track.genre !== 'Unknown' && <span>{track.genre}</span>}
+                    </p>
                 </div>
-            </div>
+            </header>
 
-            {/* Social Bar */}
-            <div className="section anime-stagger-item" style={{ marginTop: 24 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-                    <span className="text-sm text-muted">
-                        <Play size={14} style={{ verticalAlign: -2, marginRight: 4 }} />
-                        {stats.plays.toLocaleString()} play{stats.plays !== 1 ? 's' : ''}
-                    </span>
+            {track.audioUrl && <SongWave track={track} onStart={togglePlayback} />}
+
+            <div className="song-actions">
+                <button
+                    className={`song-icon${stats.liked ? ' on' : ''}`}
+                    onClick={() => walletKeys ? handleLike() : setNeedWallet('like songs')}
+                    disabled={likeLoading}
+                    aria-pressed={stats.liked}
+                    aria-label={stats.liked ? 'Unlike' : 'Like'}
+                >
+                    <Heart fill={stats.liked ? 'currentColor' : 'none'} />
+                    {stats.likes > 0 && stats.likes.toLocaleString()}
+                </button>
+                <button
+                    className="song-icon"
+                    onClick={() => document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth' })}
+                    aria-label="Comments"
+                >
+                    <MessageCircle />
+                    {stats.commentCount > 0 && stats.commentCount.toLocaleString()}
+                </button>
+                <AddToPlaylist trackId={track.id} compact />
+                {track.owner && (
                     <button
-                        className="btn btn-secondary"
-                        // Coloured only once you've liked it: secondary buttons are
-                        // tinted by default, which read as "already liked".
-                        style={{ padding: '6px 14px', fontSize: '0.8rem', color: stats.liked ? 'var(--accent)' : 'var(--fg)' }}
-                        onClick={handleLike}
-                        disabled={!walletKeys || likeLoading}
-                        aria-pressed={stats.liked}
-                        aria-label={stats.liked ? 'Unlike' : 'Like'}
+                        className="song-icon"
+                        onClick={() => walletKeys ? setTipOpen(!tipOpen) : setNeedWallet('tip the artist')}
+                        data-tip="track-tip"
+                        aria-label="Tip the artist"
                     >
-                        <Heart size={14} fill={stats.liked ? 'var(--accent)' : 'none'} color={stats.liked ? 'var(--accent)' : 'currentColor'} />
-                        {stats.likes.toLocaleString()}
+                        <Coins />
                     </button>
-                    <span className="text-sm text-muted">
-                        <MessageCircle size={14} style={{ verticalAlign: -2, marginRight: 4 }} />
-                        {stats.commentCount} comment{stats.commentCount !== 1 ? 's' : ''}
-                    </span>
-                    {track.owner && (
-                        <button
-                            className="btn btn-secondary"
-                            style={{ padding: '6px 14px', fontSize: '0.8rem' }}
-                            onClick={() => setTipOpen(!tipOpen)}
-                            disabled={!walletKeys}
-                            data-tip="track-tip"
-                            title={walletKeys ? undefined : 'Connect a wallet to tip'}
-                        >
-                            <Coins size={14} /> Tip Artist
-                        </button>
-                    )}
-                    <AddToPlaylist trackId={track.id} />
-                </div>
-
-                {/* Tip modal */}
-                {tipOpen && (
-                    <div style={{
-                        marginTop: 12, padding: 16,
-                        border: '1px solid var(--border)', borderRadius: 'var(--radius)',
-                        background: 'var(--bg-secondary)', maxWidth: 360,
-                    }}>
-                        <p className="text-sm" style={{ marginBottom: 8, fontWeight: 500 }}>Send a tip (XRGE)</p>
-                        <div style={{ display: 'flex', gap: 8 }}>
-                            <input
-                                type="number"
-                                className="form-input"
-                                placeholder="Amount"
-                                value={tipAmount}
-                                onChange={e => setTipAmount(e.target.value)}
-                                style={{ flex: 1 }}
-                                min="0"
-                                step="0.1"
-                            />
-                            <button className="btn btn-primary" onClick={handleTip} disabled={tipLoading || !tipAmount}>
-                                {tipLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={14} />}
-                                Send
-                            </button>
-                        </div>
-                        {tipResult && <p className="text-xs" style={{ marginTop: 6, color: tipResult.includes('Sent') ? '#16a34a' : '#dc2626' }}>{tipResult}</p>}
-                    </div>
+                )}
+                <SongMenu items={menuItems} />
+                {track.audioUrl && (
+                    <button className="song-play" onClick={togglePlayback} aria-label={isCurrentPlaying ? 'Pause' : 'Play'}>
+                        {isCurrentPlaying ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+                    </button>
                 )}
             </div>
 
-            {/* Traits */}
-            {(() => {
-                const traits = trackTraits(track);
-                if (traits.length === 0) return null;
-                return (
-                    <div className="section anime-stagger-item" style={{ marginTop: 32 }}>
-                        <h3 style={{ marginBottom: 16 }}>
-                            <Tag size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
-                            Traits
-                        </h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-                            {traits.map(t => (
-                                <div key={t.label} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', background: 'var(--surface)' }}>
-                                    <div className="text-xs text-muted" style={{ textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>{t.label}</div>
-                                    <div style={{ fontWeight: 600, fontSize: '0.9rem', wordBreak: 'break-word' }}>{t.value}</div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                );
-            })()}
+            {needWallet && !walletKeys && (
+                <p className="song-note" role="status">
+                    You need a wallet to {needWallet}. <Link to="/wallet">Set one up</Link>
+                </p>
+            )}
+            {shared && <p className="song-note" role="status">Link copied</p>}
 
-            {/* On-Chain Details */}
-            <div className="section anime-stagger-item" style={{ marginTop: 32 }}>
-                <h3 style={{ marginBottom: 16 }}>
-                    <Shield size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
-                    On-Chain Details
-                </h3>
-                <div className="chain-info">
-                    {track.collectionId && (
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Collection</span>
-                            <span className="chain-info-value">
-                                <a href={explorerUrl('collection', track.collectionId)}
-                                   target="_blank" rel="noopener noreferrer"
-                                   style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    {track.collectionId}
-                                    <ExternalLink size={10} style={{ opacity: 0.5 }} />
-                                </a>
-                            </span>
-                        </div>
-                    )}
-                    {track.tokenId && (
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Token ID</span>
-                            <span className="chain-info-value">{track.tokenId}</span>
-                        </div>
-                    )}
-                    {track.owner && (
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">NFT Owner</span>
-                            <span className="chain-info-value">
-                                <a href={explorerUrl('address', track.owner)}
-                                   target="_blank" rel="noopener noreferrer"
-                                   style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    {track.owner}
-                                    <ExternalLink size={10} style={{ opacity: 0.5 }} />
-                                </a>
-                            </span>
-                        </div>
-                    )}
-                    {track.mintDate && (
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Mint Date</span>
-                            <span className="chain-info-value">{track.mintDate}</span>
-                        </div>
-                    )}
+            {/* Tip modal */}
+            {tipOpen && (
+                <div style={{
+                    marginTop: 12, padding: 16,
+                    border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+                    background: 'var(--bg-secondary)', maxWidth: 360,
+                }}>
+                    <p className="text-sm" style={{ marginBottom: 8, fontWeight: 500 }}>Send a tip (XRGE)</p>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                            type="number"
+                            className="form-input"
+                            placeholder="Amount"
+                            value={tipAmount}
+                            onChange={e => setTipAmount(e.target.value)}
+                            style={{ flex: 1 }}
+                            min="0"
+                            step="0.1"
+                        />
+                        <button className="btn btn-primary" onClick={handleTip} disabled={tipLoading || !tipAmount}>
+                            {tipLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={14} />}
+                            Send
+                        </button>
+                    </div>
+                    {tipResult && <p className="text-xs" style={{ marginTop: 6, color: tipResult.includes('Sent') ? '#16a34a' : '#dc2626' }}>{tipResult}</p>}
                 </div>
-            </div>
-
-            {/* Tokenomics */}
-            {track.tokenSymbol && (
-                <div className="section anime-stagger-item">
-                    <h3 style={{ marginBottom: 16 }}>
-                        <Coins size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
-                        Song Tokenomics
-                    </h3>
-                    <div className="chain-info">
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Song Token</span>
-                            <span className="chain-info-value">{track.tokenSymbol}</span>
-                        </div>
-                        <div className="chain-info-row">
-                            <span className="chain-info-label">Total Supply</span>
-                            <span className="chain-info-value">{(track.tokenSupply || 0).toLocaleString()}</span>
-                        </div>
-                        {track.freeStream ? (
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Streaming</span>
-                                <span className="chain-info-value" style={{ color: '#16a34a', fontWeight: 600 }}>
-                                    Free · unlimited
-                                </span>
-                            </div>
-                        ) : track.playGateThreshold && track.playGateThreshold > 0 ? (
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">
-                                    <Lock size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
-                                    Play Gate
-                                </span>
-                                <span className="chain-info-value">
-                                    Hold {track.playGateThreshold} {track.tokenSymbol} for unlimited
-                                </span>
-                            </div>
-                        ) : null}
-                        {track.premiumThreshold && track.premiumThreshold > 0 && (
-                            <div className="chain-info-row">
-                                <span className="chain-info-label">Premium Access</span>
-                                <span className="chain-info-value">
-                                    Hold {track.premiumThreshold} {track.tokenSymbol} for stems & exclusives
-                                </span>
-                            </div>
-                        )}
+            )}
+            {/* Burn confirmation dialog */}
+            {burnConfirmOpen && (
+                <div style={{
+                    marginTop: 12, padding: 16,
+                    border: '1px solid #dc262680', borderRadius: 'var(--radius)',
+                    background: 'rgba(220,38,38,0.05)',
+                }}>
+                    <p style={{ margin: '0 0 12px', fontWeight: 600, color: '#dc2626' }}>
+                        Permanently burn this NFT?
+                    </p>
+                    <p className="text-sm text-muted" style={{ margin: '0 0 12px' }}>
+                        This action is <strong>irreversible</strong>. The NFT will be deleted from the chain forever.
+                    </p>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        <button className="btn btn-secondary" onClick={() => setBurnConfirmOpen(false)}>
+                            Cancel
+                        </button>
+                        <button
+                            className="btn btn-primary"
+                            style={{ background: '#dc2626', borderColor: '#dc2626' }}
+                            onClick={handleBurn}
+                            disabled={burnLoading}
+                        >
+                            {burnLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Flame size={14} />}
+                            Yes, Burn Forever
+                        </button>
                     </div>
-
-                    {/* Royalty Split Visual */}
-                    {track.royaltySplit && (
-                        <div style={{ marginTop: 16 }}>
-                            <div className="text-xs font-semibold" style={{ marginBottom: 8 }}>Royalty Split</div>
-                            <div className="split-bar" style={{ marginBottom: 8 }}>
-                                <div style={{ width: `${track.royaltySplit.artist}%`, background: 'var(--accent)' }} />
-                                <div style={{ width: `${track.royaltySplit.tokenHolders}%`, background: '#8b5cf6' }} />
-                                <div style={{ width: `${track.royaltySplit.collaborators}%`, background: '#06b6d4' }} />
-                                <div style={{ width: `${track.royaltySplit.platform}%`, background: '#64748b' }} />
-                            </div>
-                            <div className="split-legend">
-                                <span><span className="split-dot" style={{ background: 'var(--accent)' }} /> Artist {track.royaltySplit.artist}%</span>
-                                <span><span className="split-dot" style={{ background: '#8b5cf6' }} /> Holders {track.royaltySplit.tokenHolders}%</span>
-                                <span><span className="split-dot" style={{ background: '#06b6d4' }} /> Collabs {track.royaltySplit.collaborators}%</span>
-                                <span><span className="split-dot" style={{ background: '#64748b' }} /> Platform {track.royaltySplit.platform}%</span>
-                            </div>
-                        </div>
-                    )}
                 </div>
             )}
 
-            {/* Collaborator royalty splits */}
-            {track.royaltyPayees && track.royaltyPayees.length > 0 && (
-                <div className="section anime-stagger-item" style={{ marginTop: 32 }}>
-                    <h3 style={{ marginBottom: 8 }}>
-                        <Coins size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
-                        Collaborator royalty splits
-                    </h3>
-                    <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
-                        Every royalty payout is shared among these collaborators.
-                    </p>
-                    <div className="chain-info" style={{ marginBottom: 16 }}>
-                        {track.royaltyPayees.map((p, i) => (
-                            <div className="chain-info-row" key={i}>
-                                <span className="chain-info-label" style={{ fontFamily: 'monospace' }}>
-                                    {p.name ? `${p.name} · ` : ''}{p.address.slice(0, 10)}…{p.address.slice(-6)}
-                                </span>
-                                <span className="chain-info-value">{p.pct}%</span>
-                            </div>
-                        ))}
-                    </div>
+            {creatorMsg && (
+                <p className="text-xs" role="alert" style={{ color: '#dc2626', marginTop: 8 }}>{creatorMsg}</p>
+            )}
 
-                    {isCreator && (
+            {/* Owner: sell / transfer (declares a sale price so the chain pays royalties) */}
+            {isOwner && sellOpen && (
+                <div style={{ marginTop: 12 }}>
                         <div style={{
                             padding: 16, border: '1px solid var(--border)',
                             borderRadius: 'var(--radius)', background: 'var(--surface)',
                         }}>
-                            <p style={{ margin: '0 0 4px', fontWeight: 600 }}>Distribute royalties</p>
-                            <p className="text-sm text-muted" style={{ margin: '0 0 12px', fontSize: '0.72rem' }}>
-                                Enter the total XRGE royalty you've received for this track. It will be split
-                                pro-rata and sent to each collaborator from your wallet.
-                            </p>
-                            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                            <p style={{ margin: '0 0 12px', fontWeight: 600 }}>Sell / transfer this track NFT</p>
+                            <div style={{ marginBottom: 10 }}>
+                                <label className="form-label" style={{ fontSize: '0.75rem' }}>Recipient address</label>
+                                <input
+                                    className="form-input"
+                                    placeholder="rouge1… buyer address"
+                                    value={sellTo}
+                                    onChange={e => setSellTo(e.target.value)}
+                                    style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}
+                                />
+                            </div>
+                            <div style={{ marginBottom: 10 }}>
+                                <label className="form-label" style={{ fontSize: '0.75rem' }}>Sale price (XRGE)</label>
                                 <input
                                     className="form-input"
                                     type="number"
                                     min="0"
-                                    placeholder="Total XRGE to distribute"
-                                    value={distributeAmount}
-                                    onChange={e => setDistributeAmount(e.target.value)}
-                                    style={{ flex: 1 }}
+                                    placeholder="0"
+                                    value={sellPrice}
+                                    onChange={e => setSellPrice(e.target.value)}
                                 />
-                                <button
-                                    className="btn btn-primary"
-                                    onClick={handleDistribute}
-                                    disabled={distributeLoading || !(parseFloat(distributeAmount) > 0)}
-                                >
-                                    {distributeLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={14} />}
-                                    Distribute
-                                </button>
                             </div>
                             {(() => {
-                                const total = parseFloat(distributeAmount);
-                                if (isNaN(total) || total <= 0) return null;
+                                const price = parseFloat(sellPrice);
+                                const bps = saleRoyaltyBps ?? 0;
+                                if (isNaN(price) || price <= 0 || bps <= 0) return null;
+                                const royalty = (price * bps) / 10000;
                                 return (
-                                    <div style={{ marginTop: 10 }}>
-                                        {track.royaltyPayees!.map((p, i) => (
-                                            <div key={i} className="text-xs text-muted" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                                <span>{p.name || `${p.address.slice(0, 10)}…`}</span>
-                                                <span>{Math.floor((total * p.pct) / 100)} XRGE</span>
-                                            </div>
-                                        ))}
-                                    </div>
+                                    <p className="text-sm text-muted" style={{ margin: '0 0 12px' }}>
+                                        Creator royalty ({(bps / 100).toFixed(bps % 100 ? 2 : 0)}%):{' '}
+                                        <strong>{royalty.toLocaleString()} XRGE</strong> will be deducted from you
+                                        on top of the 1 XRGE transfer fee.
+                                    </p>
                                 );
                             })()}
-                            {distributeResult && (
+                            <p className="text-sm text-muted" style={{ margin: '0 0 12px', fontSize: '0.7rem' }}>
+                                Note: the buyer's payment is arranged separately — this action transfers
+                                ownership and pays the on-chain royalty. There is no escrow.
+                            </p>
+                            {sellResult && (
                                 <p style={{
-                                    margin: '12px 0 0', fontSize: '0.8rem', fontWeight: 500,
-                                    color: distributeResult.startsWith('Distributed') ? '#16a34a' : '#dc2626',
+                                    margin: '0 0 12px', fontSize: '0.8rem', fontWeight: 500,
+                                    color: sellResult.includes('Transferred') ? '#16a34a' : '#dc2626',
                                 }}>
-                                    {distributeResult}
+                                    {sellResult}
                                 </p>
                             )}
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button
+                                    className="btn btn-primary"
+                                    onClick={handleSell}
+                                    disabled={sellLoading || !sellTo.trim() || !(parseFloat(sellPrice) >= 0)}
+                                >
+                                    {sellLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Tag size={14} />}
+                                    Confirm transfer
+                                </button>
+                                <button
+                                    className="btn btn-secondary"
+                                    onClick={() => { setSellOpen(false); setSellResult(null); }}
+                                    disabled={sellLoading}
+                                >
+                                    Cancel
+                                </button>
+                            </div>
                         </div>
-                    )}
                 </div>
             )}
 
-            {/* Collectible Album Cover — always shown for on-chain tracks once the
-                lookup has resolved; falls back to an explanatory empty state when
-                the creator never enabled a fan-mintable collectible edition. */}
-            {track.collectionId && (collectibleCol || collectibleChecked) && (
+            {isHidden && (
+                <div style={{
+                    marginTop: 12, padding: '8px 14px',
+                    background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.3)',
+                    borderRadius: 'var(--radius)', fontSize: '0.8125rem', color: '#eab308',
+                    display: 'flex', alignItems: 'center', gap: 6,
+                }}>
+                    <EyeOff size={14} /> This track is hidden from the public feed
+                </div>
+            )}
+
+            {description && <p className="song-desc">{description}</p>}
+
+            {track.tokenSymbol && (
+                <div className="song-token anime-stagger-item">
+                    <img src={track.coverUrl} alt="" />
+                    <div>
+                        <strong>{track.tokenSymbol}</strong>
+                        <span>This song's own token</span>
+                    </div>
+                    <Link to={`/trade?token=${encodeURIComponent(track.tokenSymbol)}&direction=buy`} className="btn btn-primary" data-tip="track-buy">
+                        Buy
+                    </Link>
+                </div>
+            )}
+
+            {/* Collectible Album Cover: fans see it once an edition exists */}
+            {track.collectionId && (collectibleCol || (collectibleChecked && isCreator)) && (
                 <div className="section anime-stagger-item" style={{ marginTop: 32 }}>
                     <h3 style={{ marginBottom: 16 }}>
                         <ImageIcon size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
@@ -1059,10 +860,8 @@ export default function TrackDetail() {
                     </h3>
                     {!collectibleCol ? (
                         <p className="text-sm text-muted">
-                            This track doesn't have a fan-mintable collectible edition
-                            {isCreator
-                                ? ' yet. Enable collectibles when minting a track to let fans mint the album cover.'
-                                : '. Only the creator can enable one.'}
+                            This track doesn't have a fan-mintable collectible edition yet. Enable
+                            collectibles when minting a track to let fans mint the album cover.
                         </p>
                     ) : (<>
                     <div className="chain-info" style={{ marginBottom: 16 }}>
@@ -1130,7 +929,7 @@ export default function TrackDetail() {
             )}
 
             {/* Marketplace — escrow list / buy / cancel (hidden until a market address is set) */}
-            {marketAddr && (
+            {marketAddr && (isOwner || listing?.active) && (
                 <div className="section anime-stagger-item" style={{ marginTop: 32 }}>
                     <h3 style={{ marginBottom: 16 }}>
                         <Tag size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
@@ -1266,7 +1065,7 @@ export default function TrackDetail() {
             })()}
 
             {/* Comments */}
-            <div className="section anime-stagger-item">
+            <div className="section anime-stagger-item" id="comments">
                 <h3 style={{ marginBottom: 16 }}>
                     <MessageCircle size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
                     Comments ({stats.commentCount})
@@ -1325,30 +1124,228 @@ export default function TrackDetail() {
                 )}
             </div>
 
-            {/* Related Tracks */}
+            {/* More songs */}
             {relatedTracks.length > 0 && (
                 <div className="section anime-stagger-item">
-                    <h3 style={{ marginBottom: 16 }}>More by {track.artist}</h3>
-                    <div className="track-list">
-                        {relatedTracks.map((t, i) => (
-                            <div key={t.id} className="track-list-item" onClick={() => navigate(`/track/${t.id}`)}>
-                                <div className="track-list-num">{i + 1}</div>
-                                <div className="track-list-info">
-                                    <div className="track-list-thumb">
-                                        <img src={t.coverUrl} alt={t.title} />
-                                    </div>
-                                    <div>
-                                        <div className="track-list-name">{t.title}</div>
-                                        <div className="track-list-artist-name">{t.album}</div>
-                                    </div>
-                                </div>
-                                <div className="track-list-artist-name">{t.tokenSymbol || '—'}</div>
-                                <div className="track-list-duration">{formatDuration(t.duration)}</div>
-                            </div>
-                        ))}
-                    </div>
+                    <h3 style={{ marginBottom: 8 }}>More by {track.artist}</h3>
+                    {relatedTracks.map(t => <TrackRow key={t.id} track={t} queue={playableTracks} />)}
                 </div>
             )}
+
+            <details className="song-details">
+                <summary>Song details, token and ownership <ChevronDown size={18} /></summary>
+                {/* Traits */}
+                {(() => {
+                    const traits = trackTraits(track);
+                    if (traits.length === 0) return null;
+                    return (
+                        <div className="section" style={{ marginTop: 32 }}>
+                            <h3 style={{ marginBottom: 16 }}>
+                                <Tag size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
+                                Traits
+                            </h3>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
+                                {traits.map(t => (
+                                    <div key={t.label} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', background: 'var(--surface)' }}>
+                                        <div className="text-xs text-muted" style={{ textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>{t.label}</div>
+                                        <div style={{ fontWeight: 600, fontSize: '0.9rem', wordBreak: 'break-word' }}>{t.value}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    );
+                })()}
+
+                {/* On-Chain Details */}
+                <div className="section" style={{ marginTop: 32 }}>
+                    <h3 style={{ marginBottom: 16 }}>
+                        <Shield size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
+                        On-Chain Details
+                    </h3>
+                    <div className="chain-info">
+                        {track.collectionId && (
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">Collection</span>
+                                <span className="chain-info-value">
+                                    <a href={explorerUrl('collection', track.collectionId)}
+                                       target="_blank" rel="noopener noreferrer"
+                                       style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                        {track.collectionId}
+                                        <ExternalLink size={10} style={{ opacity: 0.5 }} />
+                                    </a>
+                                </span>
+                            </div>
+                        )}
+                        {track.tokenId && (
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">Token ID</span>
+                                <span className="chain-info-value">{track.tokenId}</span>
+                            </div>
+                        )}
+                        {track.owner && (
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">NFT Owner</span>
+                                <span className="chain-info-value">
+                                    <a href={explorerUrl('address', track.owner)}
+                                       target="_blank" rel="noopener noreferrer"
+                                       style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                        {track.owner.length > 24 ? `${track.owner.slice(0, 10)}…${track.owner.slice(-8)}` : track.owner}
+                                        <ExternalLink size={10} style={{ opacity: 0.5 }} />
+                                    </a>
+                                </span>
+                            </div>
+                        )}
+                        {track.mintDate && (
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">Mint Date</span>
+                                <span className="chain-info-value">{track.mintDate}</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {/* Tokenomics */}
+                {track.tokenSymbol && (
+                    <div className="section">
+                        <h3 style={{ marginBottom: 16 }}>
+                            <Coins size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
+                            Song Tokenomics
+                        </h3>
+                        <div className="chain-info">
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">Song Token</span>
+                                <span className="chain-info-value">{track.tokenSymbol}</span>
+                            </div>
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">Total Supply</span>
+                                <span className="chain-info-value">{(track.tokenSupply || 0).toLocaleString()}</span>
+                            </div>
+                            {track.freeStream ? (
+                                <div className="chain-info-row">
+                                    <span className="chain-info-label">Streaming</span>
+                                    <span className="chain-info-value" style={{ color: '#16a34a', fontWeight: 600 }}>
+                                        Free · unlimited
+                                    </span>
+                                </div>
+                            ) : track.playGateThreshold && track.playGateThreshold > 0 ? (
+                                <div className="chain-info-row">
+                                    <span className="chain-info-label">
+                                        <Lock size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
+                                        Play Gate
+                                    </span>
+                                    <span className="chain-info-value">
+                                        Hold {track.playGateThreshold} {track.tokenSymbol} for unlimited
+                                    </span>
+                                </div>
+                            ) : null}
+                            {track.premiumThreshold && track.premiumThreshold > 0 && (
+                                <div className="chain-info-row">
+                                    <span className="chain-info-label">Premium Access</span>
+                                    <span className="chain-info-value">
+                                        Hold {track.premiumThreshold} {track.tokenSymbol} for stems & exclusives
+                                    </span>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Royalty Split Visual */}
+                        {track.royaltySplit && (
+                            <div style={{ marginTop: 16 }}>
+                                <div className="text-xs font-semibold" style={{ marginBottom: 8 }}>Royalty Split</div>
+                                <div className="split-bar" style={{ marginBottom: 8 }}>
+                                    <div style={{ width: `${track.royaltySplit.artist}%`, background: 'var(--accent)' }} />
+                                    <div style={{ width: `${track.royaltySplit.tokenHolders}%`, background: '#8b5cf6' }} />
+                                    <div style={{ width: `${track.royaltySplit.collaborators}%`, background: '#06b6d4' }} />
+                                    <div style={{ width: `${track.royaltySplit.platform}%`, background: '#64748b' }} />
+                                </div>
+                                <div className="split-legend">
+                                    <span><span className="split-dot" style={{ background: 'var(--accent)' }} /> Artist {track.royaltySplit.artist}%</span>
+                                    <span><span className="split-dot" style={{ background: '#8b5cf6' }} /> Holders {track.royaltySplit.tokenHolders}%</span>
+                                    <span><span className="split-dot" style={{ background: '#06b6d4' }} /> Collabs {track.royaltySplit.collaborators}%</span>
+                                    <span><span className="split-dot" style={{ background: '#64748b' }} /> Platform {track.royaltySplit.platform}%</span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* Collaborator royalty splits */}
+                {track.royaltyPayees && track.royaltyPayees.length > 0 && (
+                    <div className="section" style={{ marginTop: 32 }}>
+                        <h3 style={{ marginBottom: 8 }}>
+                            <Coins size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
+                            Collaborator royalty splits
+                        </h3>
+                        <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
+                            Every royalty payout is shared among these collaborators.
+                        </p>
+                        <div className="chain-info" style={{ marginBottom: 16 }}>
+                            {track.royaltyPayees.map((p, i) => (
+                                <div className="chain-info-row" key={i}>
+                                    <span className="chain-info-label" style={{ fontFamily: 'monospace' }}>
+                                        {p.name ? `${p.name} · ` : ''}{p.address.slice(0, 10)}…{p.address.slice(-6)}
+                                    </span>
+                                    <span className="chain-info-value">{p.pct}%</span>
+                                </div>
+                            ))}
+                        </div>
+
+                        {isCreator && (
+                            <div style={{
+                                padding: 16, border: '1px solid var(--border)',
+                                borderRadius: 'var(--radius)', background: 'var(--surface)',
+                            }}>
+                                <p style={{ margin: '0 0 4px', fontWeight: 600 }}>Distribute royalties</p>
+                                <p className="text-sm text-muted" style={{ margin: '0 0 12px', fontSize: '0.72rem' }}>
+                                    Enter the total XRGE royalty you've received for this track. It will be split
+                                    pro-rata and sent to each collaborator from your wallet.
+                                </p>
+                                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                                    <input
+                                        className="form-input"
+                                        type="number"
+                                        min="0"
+                                        placeholder="Total XRGE to distribute"
+                                        value={distributeAmount}
+                                        onChange={e => setDistributeAmount(e.target.value)}
+                                        style={{ flex: 1 }}
+                                    />
+                                    <button
+                                        className="btn btn-primary"
+                                        onClick={handleDistribute}
+                                        disabled={distributeLoading || !(parseFloat(distributeAmount) > 0)}
+                                    >
+                                        {distributeLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={14} />}
+                                        Distribute
+                                    </button>
+                                </div>
+                                {(() => {
+                                    const total = parseFloat(distributeAmount);
+                                    if (isNaN(total) || total <= 0) return null;
+                                    return (
+                                        <div style={{ marginTop: 10 }}>
+                                            {track.royaltyPayees!.map((p, i) => (
+                                                <div key={i} className="text-xs text-muted" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                                    <span>{p.name || `${p.address.slice(0, 10)}…`}</span>
+                                                    <span>{Math.floor((total * p.pct) / 100)} XRGE</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    );
+                                })()}
+                                {distributeResult && (
+                                    <p style={{
+                                        margin: '12px 0 0', fontSize: '0.8rem', fontWeight: 500,
+                                        color: distributeResult.startsWith('Distributed') ? '#16a34a' : '#dc2626',
+                                    }}>
+                                        {distributeResult}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </details>
         </div>
     );
 }
