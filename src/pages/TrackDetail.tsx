@@ -1,4 +1,5 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import { PLAY_COUNTED_EVENT } from '../utils/recordPlay';
 import { useState, useEffect, useCallback } from 'react';
 import { Play, Pause, ArrowLeft, Coins, Shield, Lock, ExternalLink, Heart, MessageCircle, Send, Trash2, Loader, EyeOff, Eye, Flame, Image as ImageIcon, Tag } from 'lucide-react';
 import { usePlayer } from '../hooks/usePlayer';
@@ -62,7 +63,7 @@ export default function TrackDetail() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const { play, pause, currentTrack, isPlaying } = usePlayer();
-    const { allTracksUnfiltered: nftTracks, isLoading: tracksLoading, refetch: refetchTracks } = useNftTracks();
+    const { allTracksUnfiltered: nftTracks, playableTracks, isLoading: tracksLoading, refetch: refetchTracks } = useNftTracks();
     const { walletKeys, isExtensionWallet } = useWallet();
     const rc = useRougeChain();
 
@@ -169,8 +170,14 @@ export default function TrackDetail() {
     }, [id, walletKeys, rc]);
 
     // Fetch-on-mount social stats/comments; loadSocial setStates only after awaiting the network.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     useEffect(() => { loadSocial(); }, [loadSocial]);
+
+    // Your own play shows up in the count as soon as it's recorded.
+    useEffect(() => {
+        const onCounted = (e: Event) => { if ((e as CustomEvent).detail === id) loadSocial(); };
+        window.addEventListener(PLAY_COUNTED_EVENT, onCounted);
+        return () => window.removeEventListener(PLAY_COUNTED_EVENT, onCounted);
+    }, [id, loadSocial]);
 
     // Look up the fan-mintable collectible collection for this track. The master's
     // symbol ends in `NFT` and the collectible's in `COL`, BUT the node truncates
@@ -591,13 +598,15 @@ export default function TrackDetail() {
                         {track.genre && <><span>·</span><span>{track.genre}</span></>}
                     </p>
                     <div className="track-detail-actions">
-                        <button
-                            className="btn btn-primary"
-                            onClick={() => isCurrentPlaying ? pause() : play(track, allTracks)}
-                        >
-                            {isCurrentPlaying ? <Pause size={18} /> : <Play size={18} />}
-                            {isCurrentPlaying ? 'Pause' : 'Play'}
-                        </button>
+                        {track.audioUrl && (
+                            <button
+                                className="btn btn-primary"
+                                onClick={() => isCurrentPlaying ? pause() : play(track, playableTracks)}
+                            >
+                                {isCurrentPlaying ? <Pause size={18} /> : <Play size={18} />}
+                                {isCurrentPlaying ? 'Pause' : 'Play'}
+                            </button>
+                        )}
                         {track.tokenSymbol && (
                             <Link to={`/trade?token=${encodeURIComponent(track.tokenSymbol)}&direction=buy`} className="btn btn-secondary" data-tip="track-buy">
                                 <Coins size={16} /> Buy {track.tokenSymbol}
@@ -768,9 +777,13 @@ export default function TrackDetail() {
                     </span>
                     <button
                         className="btn btn-secondary"
-                        style={{ padding: '6px 14px', fontSize: '0.8rem' }}
+                        // Coloured only once you've liked it: secondary buttons are
+                        // tinted by default, which read as "already liked".
+                        style={{ padding: '6px 14px', fontSize: '0.8rem', color: stats.liked ? 'var(--accent)' : 'var(--fg)' }}
                         onClick={handleLike}
                         disabled={!walletKeys || likeLoading}
+                        aria-pressed={stats.liked}
+                        aria-label={stats.liked ? 'Unlike' : 'Like'}
                     >
                         <Heart size={14} fill={stats.liked ? 'var(--accent)' : 'none'} color={stats.liked ? 'var(--accent)' : 'currentColor'} />
                         {stats.likes.toLocaleString()}

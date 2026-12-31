@@ -31,6 +31,7 @@ export default function ArtistProfile() {
     const allArtistTracks = allTracksUnfiltered.filter(t => t.artist === artistName);
     const isOwnProfile = !!(walletKeys && allArtistTracks.some(t => t.creator === walletKeys.publicKey));
     const artistTracks = isOwnProfile ? allArtistTracks : tracks.filter(t => t.artist === artistName);
+    const songs = artistTracks.filter(t => t.audioUrl); // the rest are picture NFTs
     // Owner/wallet from the first track — safe (optional chaining) even with no tracks
     const walletAddress = artistTracks[0]?.owner || 'Unknown';
 
@@ -69,8 +70,8 @@ export default function ArtistProfile() {
     };
 
     const handlePlayAll = () => {
-        if (artistTracks.length > 0) {
-            play(artistTracks[0], artistTracks);
+        if (songs.length > 0) {
+            play(songs[0], songs);
         }
     };
 
@@ -115,15 +116,17 @@ export default function ArtistProfile() {
                         </p>
                     )}
                     <div className="artist-profile-meta">
-                        <span><Music size={14} /> {artistTracks.length} track{artistTracks.length !== 1 ? 's' : ''}</span>
+                        <span><Music size={14} /> {songs.length} track{songs.length !== 1 ? 's' : ''}</span>
                         <span><Clock size={14} /> {formatDuration(totalDuration)} total</span>
                         <span><Users size={14} /> {followerCount} follower{followerCount !== 1 ? 's' : ''}</span>
                         <span>{collections.size} collection{collections.size !== 1 ? 's' : ''}</span>
                     </div>
                     <div className="artist-profile-actions">
-                        <button className="btn btn-primary" onClick={handlePlayAll}>
-                            <Play size={16} /> Play All
-                        </button>
+                        {songs.length > 0 && (
+                            <button className="btn btn-primary" onClick={handlePlayAll}>
+                                <Play size={16} /> Play All
+                            </button>
+                        )}
                         {walletKeys && walletAddress !== 'Unknown' && (
                             <button
                                 className={`btn ${isFollowing ? 'btn-secondary' : 'btn-primary'}`}
