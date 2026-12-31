@@ -1,7 +1,8 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { PLAY_COUNTED_EVENT } from '../utils/recordPlay';
+import { countSoundUses, soundUsesUrl } from '../utils/soundUses';
 import { useState, useEffect, useCallback } from 'react';
-import { Play, Pause, ArrowLeft, ChevronLeft, ChevronDown, Share, Coins, Shield, Lock, ExternalLink, Heart, MessageCircle, Send, Trash2, Loader, EyeOff, Eye, Flame, Image as ImageIcon, Tag } from 'lucide-react';
+import { Play, Pause, ArrowLeft, ChevronLeft, ChevronDown, ChevronRight, Music, Share, Coins, Shield, Lock, ExternalLink, Heart, MessageCircle, Send, Trash2, Loader, EyeOff, Eye, Flame, Image as ImageIcon, Tag } from 'lucide-react';
 import { usePlayer } from '../hooks/usePlayer';
 import { useNftTracks } from '../hooks/useNftTracks';
 import { useWallet } from '../hooks/useWallet';
@@ -176,6 +177,16 @@ export default function TrackDetail() {
 
     // Fetch-on-mount social stats/comments; loadSocial setStates only after awaiting the network.
     useEffect(() => { loadSocial(); }, [loadSocial]);
+
+    // Posts on RouGee using this song as their music. Shown apart from plays.
+    const [uses, setUses] = useState<{ id: string; count: number } | null>(null);
+    useEffect(() => {
+        if (!id) return;
+        let cancelled = false;
+        countSoundUses(id).then(count => { if (!cancelled) setUses({ id, count }); });
+        return () => { cancelled = true; };
+    }, [id]);
+    const usedIn = uses && uses.id === id ? uses.count : 0;
 
     // Your own play shows up in the count as soon as it's recorded.
     useEffect(() => {
@@ -837,6 +848,13 @@ export default function TrackDetail() {
             )}
 
             {description && <p className="song-desc">{description}</p>}
+
+            {usedIn > 0 && (
+                <a className="song-used" href={soundUsesUrl(track.id)} target="_blank" rel="noopener noreferrer">
+                    <Music size={16} /> Used in {usedIn.toLocaleString()} post{usedIn !== 1 ? 's' : ''} on RouGee
+                    <ChevronRight size={16} />
+                </a>
+            )}
 
             {track.tokenSymbol && (
                 <div className="song-token anime-stagger-item">
