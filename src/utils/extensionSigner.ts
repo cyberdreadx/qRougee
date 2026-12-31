@@ -382,11 +382,6 @@ export async function dexCreatePool(
 
 // ── Social Operations ─────────────────────────────────────────────
 
-export async function socialRecordPlay(publicKey: string, trackId: string): Promise<ApiResult> {
-    const payload: Payload = { from: publicKey, trackId, timestamp: Date.now(), nonce: generateNonce() };
-    return signAndSubmit('/v2/social/play', payload, publicKey);
-}
-
 export async function socialToggleLike(publicKey: string, trackId: string): Promise<ApiResult> {
     const payload: Payload = { from: publicKey, trackId, timestamp: Date.now(), nonce: generateNonce() };
     return signAndSubmit('/v2/social/like', payload, publicKey);

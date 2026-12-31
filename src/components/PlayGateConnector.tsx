@@ -4,7 +4,7 @@ import { useWallet } from '../hooks/useWallet';
 import { useRougeChain } from '../hooks/useRougeChain';
 import { useNftTracks } from '../hooks/useNftTracks';
 import type { Track } from '../data/mockData';
-import * as ext from '../utils/extensionSigner';
+import { recordPlay } from '../utils/recordPlay';
 import PlayGateModal from './PlayGateModal';
 
 function shuffled<T>(arr: T[]): T[] {
@@ -22,9 +22,9 @@ function shuffled<T>(arr: T[]): T[] {
  */
 export default function PlayGateConnector() {
     const { gatedTrack, dismissGate, setTokenBalanceChecker, setWalletPublicKey, setPlayRecorder, setRadioProvider } = usePlayer();
-    const { publicKey, walletKeys, isExtensionWallet } = useWallet();
+    const { publicKey } = useWallet();
     const rc = useRougeChain();
-    const { tracks } = useNftTracks();
+    const { playableTracks: tracks } = useNftTracks();
 
     // Autoplay/radio source: when the queue runs out, continue with related
     // tracks — same artist first, then same genre, then anything else — drawn
@@ -61,15 +61,8 @@ export default function PlayGateConnector() {
     }, [rc, setTokenBalanceChecker]);
 
     useEffect(() => {
-        if (!walletKeys) return;
-        setPlayRecorder((trackId: string) => {
-            if (isExtensionWallet) {
-                ext.socialRecordPlay(walletKeys.publicKey, trackId).catch(() => {});
-            } else {
-                rc.social.recordPlay(walletKeys, trackId).catch(() => {});
-            }
-        });
-    }, [rc, walletKeys, isExtensionWallet, setPlayRecorder]);
+        setPlayRecorder((trackId: string) => recordPlay(rc, trackId));
+    }, [rc, setPlayRecorder]);
 
     // Render gate modal if needed
     if (!gatedTrack) return null;

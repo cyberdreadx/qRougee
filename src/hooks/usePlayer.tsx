@@ -2,6 +2,8 @@ import { createContext, useContext, useState, useCallback, useEffect, useRef, ty
 import type { Track } from '../data/mockData';
 
 const FREE_PLAYS = 3;
+/** Seconds actually heard before it counts as a play (half of a shorter track). */
+const PLAY_COUNTS_AFTER = 5;
 const PLAY_COUNTS_KEY = 'qrougee_play_counts';
 
 /* ── helpers ─────────────────────────────────────────── */
@@ -82,7 +84,7 @@ interface PlayerContextType extends PlayerState {
     dismissGate: () => void;
     setTokenBalanceChecker: (checker: (wallet: string, symbol: string) => Promise<number>) => void;
     setWalletPublicKey: (key: string | null) => void;
-    setPlayRecorder: (recorder: (trackId: string) => void) => void;
+    setPlayRecorder: (recorder: (trackId: string) => Promise<boolean>) => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | null>(null);
@@ -92,8 +94,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const animRef = useRef<number>(0);
     const balanceCheckerRef = useRef<((wallet: string, symbol: string) => Promise<number>) | null>(null);
     const walletKeyRef = useRef<string | null>(null);
-    const playRecorderRef = useRef<((trackId: string) => void) | null>(null);
+    const playRecorderRef = useRef<((trackId: string) => Promise<boolean>) | null>(null);
     const recordedPlaysRef = useRef<Set<string>>(new Set());
+    /** What's loaded, and how much of it has been heard. */
+    const heardRef = useRef({ trackId: '', seconds: 0, at: 0 });
     const radioProviderRef = useRef<RadioProvider | null>(null);
 
     const [state, setState] = useState<PlayerState>({
@@ -151,6 +155,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     function loadAndPlay(track: Track, vol: number) {
         const audio = audioRef.current;
         if (!audio) return;
+        heardRef.current = { trackId: track.id, seconds: 0, at: 0 };
 
         if (track.audioUrl) {
             // encodeURI so already-minted tracks whose IPFS URL has raw spaces / em-dash still
@@ -211,6 +216,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return false;
     }, []);
 
+    // Count a play once a few seconds were really heard, however the track was
+    // started (tapped, next, autoplay). Once per track until the page closes.
+    useEffect(() => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        const onTime = () => {
+            const h = heardRef.current;
+            const step = audio.currentTime - h.at;
+            h.at = audio.currentTime;
+            if (step > 0 && step < 2) h.seconds += step; // a bigger jump is a seek
+            const need = Math.min(PLAY_COUNTS_AFTER, (audio.duration || Infinity) / 2);
+            if (!h.trackId || h.seconds < need || !playRecorderRef.current || recordedPlaysRef.current.has(h.trackId)) return;
+            const id = h.trackId;
+            recordedPlaysRef.current.add(id);
+            h.seconds = -15; // if it fails, try again a little later
+            playRecorderRef.current(id).then(ok => { if (!ok) recordedPlaysRef.current.delete(id); });
+        };
+        audio.addEventListener('timeupdate', onTime);
+        return () => audio.removeEventListener('timeupdate', onTime);
+    }, []);
+
     // Auto-advance on track end
     useEffect(() => {
         const audio = audioRef.current;
@@ -233,7 +259,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                     if (prev.autoplay && radioProviderRef.current) {
                         const existing = new Set(prev.queue.map(t => t.id));
                         const more = radioProviderRef.current(prev.currentTrack, existing)
-                            .filter(t => !existing.has(t.id));
+                            .filter(t => t.audioUrl && !existing.has(t.id));
                         if (more.length > 0) {
                             const nextTrack = more[0];
                             loadAndPlay(nextTrack, prev.volume);
@@ -267,6 +293,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const play = useCallback((track: Track, queue?: Track[]) => {
+        if (!track.audioUrl) return; // a picture NFT: keep what's playing
+
         // Increment play count
         incrementPlayCount(track.id);
 
@@ -274,14 +302,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         checkPlayGate(track).then(allowed => {
             if (!allowed) return; // Modal will show
 
-            // Record play on-chain (debounced: once per track per session)
-            if (playRecorderRef.current && !recordedPlaysRef.current.has(track.id)) {
-                recordedPlaysRef.current.add(track.id);
-                playRecorderRef.current(track.id);
-            }
-
             setState(prev => {
-                const newQueue = queue || prev.queue;
+                // Songs only: picture NFTs have no audio, and reaching one would
+                // stop the music.
+                const newQueue = (queue || prev.queue).filter(t => t.audioUrl);
                 loadAndPlay(track, prev.volume);
                 return {
                     ...prev,
@@ -405,7 +429,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const setPlayRecorder = useCallback(
-        (recorder: (trackId: string) => void) => {
+        (recorder: (trackId: string) => Promise<boolean>) => {
             playRecorderRef.current = recorder;
         }, []
     );
