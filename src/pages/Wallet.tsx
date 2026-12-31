@@ -1019,7 +1019,7 @@ export default function WalletPage() {
                             </button>
                         </div>
                         <p className="text-xs text-muted" style={{ textAlign: 'center', marginTop: 8 }}>
-                            Signed with ML-DSA-65 · Fee: ~0.5 XRGE
+                            Signed with ML-DSA-65 · Fee: 1 XRGE
                         </p>
                     </div>
                 </div>
