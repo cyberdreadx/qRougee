@@ -1,3 +1,4 @@
+import { saveTextFile } from '../native/platform';
 import type { WalletKeys } from '@rougechain/sdk';
 
 /**
@@ -84,16 +85,7 @@ export async function exportKeystore(wallet: WalletKeys, passphrase: string): Pr
         pubkey: wallet.publicKey,
     };
 
-    // Trigger download
-    const blob = new Blob([JSON.stringify(keystore, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `qrougee-keystore-${wallet.publicKey.slice(0, 8)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    await saveTextFile(`qrougee-keystore-${wallet.publicKey.slice(0, 8)}.json`, JSON.stringify(keystore, null, 2));
 }
 
 /**

@@ -12,6 +12,7 @@
  * an anonymous free pinning service.
  */
 import { verifyTransaction } from '@rougechain/sdk';
+import { withAppAccess } from '../cors';
 import { checkUploadAuth } from '../../src/utils/uploadAuth';
 
 const PINATA_KEYS = 'https://api.pinata.cloud/users/generateApiKey';
@@ -25,7 +26,7 @@ function json(status: number, body: unknown): Response {
     });
 }
 
-export default async (req: Request): Promise<Response> => {
+const handler = async (req: Request): Promise<Response> => {
     if (req.method !== 'POST') return json(405, { error: 'POST only' });
     const master = process.env.PINATA_JWT;
     if (!master) return json(500, { error: 'Uploads are not configured on this site (PINATA_JWT missing).' });
@@ -60,3 +61,5 @@ export default async (req: Request): Promise<Response> => {
     if (!data.JWT) return json(502, { error: 'Pinata returned no upload key.' });
     return json(200, { jwt: data.JWT, maxUses: MAX_USES });
 };
+
+export default withAppAccess(handler);

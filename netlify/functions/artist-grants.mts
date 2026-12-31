@@ -11,6 +11,7 @@
  */
 import { getStore } from '@netlify/blobs';
 import { verifyTransaction } from '@rougechain/sdk';
+import { withAppAccess } from '../cors';
 import { pubkeyToAddress } from '../../src/utils/address';
 import {
     APPLY_TYPE, GRANTS_OWNER, LIST_TYPE, RESOLVE_TYPE,
@@ -33,7 +34,7 @@ function json(status: number, body: unknown): Response {
     });
 }
 
-export default async (req: Request): Promise<Response> => {
+const handler = async (req: Request): Promise<Response> => {
     const store = getStore({ name: 'artist-grants', consistency: 'strong' });
     const keys = async (prefix: string) => (await store.list({ prefix })).blobs.map(b => b.key);
     const read = (key: string) => store.get(key, { type: 'json' }) as Promise<Application | null>;
@@ -92,3 +93,5 @@ export default async (req: Request): Promise<Response> => {
     await store.delete(pendingKey);
     return json(200, { ok: true });
 };
+
+export default withAppAccess(handler);

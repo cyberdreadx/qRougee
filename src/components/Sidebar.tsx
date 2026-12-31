@@ -1,3 +1,4 @@
+import { isNative } from '../native/platform';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Home, Search, Library, Upload, Wallet, X, ArrowLeftRight, TrendingUp, Sun, Moon, Compass, Store, Gem, ListMusic, ChevronDown, CircleHelp, Inbox } from 'lucide-react';
@@ -205,7 +206,7 @@ export default function Sidebar() {
                         <h3 style={{ marginBottom: 4 }}>Import RougeChain Wallet</h3>
                         <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
                             Paste your existing RougeChain public and private keys.
-                            Keys are stored in session only — cleared when you close the tab.
+                            {isNative ? 'Keys are kept encrypted on this phone until you disconnect.' : 'Keys are stored in session only — cleared when you close the tab.'}
                         </p>
 
                         <div style={{ marginBottom: 12 }}>

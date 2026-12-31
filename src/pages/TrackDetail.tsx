@@ -8,6 +8,7 @@ import { useNftTracks } from '../hooks/useNftTracks';
 import { useWallet } from '../hooks/useWallet';
 import { useRougeChain } from '../hooks/useRougeChain';
 import * as ext from '../utils/extensionSigner';
+import { publicUrl, shareLink } from '../native/platform';
 import { MOCK_TRACKS, formatDuration, type Track } from '../data/mockData';
 import { explorerUrl } from '../utils/explorer';
 import { useAnimeEntrance } from '../hooks/useAnimeEntrance';
@@ -595,11 +596,8 @@ export default function TrackDetail() {
     const togglePlayback = () => isCurrent ? togglePlay() : play(track, playableTracks);
 
     const share = async () => {
-        const url = window.location.href;
-        if (navigator.share) {
-            await navigator.share({ title: `${track.title} by ${track.artist}`, url }).catch(() => { /* closed */ });
-            return;
-        }
+        const url = publicUrl();
+        if (await shareLink(`${track.title} by ${track.artist}`, url)) return;
         try {
             await navigator.clipboard.writeText(url);
             setShared(true);

@@ -1,3 +1,4 @@
+import { serverUrl } from '../native/platform';
 import { generateNonce, signTransaction } from '@rougechain/sdk';
 import * as ext from './extensionSigner';
 import type { MarketSigner } from './marketplace';
@@ -38,7 +39,7 @@ export async function getUploadAuth(signer: MarketSigner): Promise<PinAuth> {
     }
     let res: Response;
     try {
-        res = await fetch('/.netlify/functions/pinata-key', {
+        res = await fetch(serverUrl('/.netlify/functions/pinata-key'), {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(signed),

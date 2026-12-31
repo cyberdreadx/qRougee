@@ -3,3 +3,10 @@
   # Fonts + the resvg WASM for the og-image function (it falls back to
   # fetching them from a CDN if these aren't bundled).
   included_files = ["netlify/og/fonts/*.ttf", "node_modules/@resvg/resvg-wasm/index_bg.wasm"]
+
+# Installed iPhone / Android apps read this to find updates (scripts/app-update.mjs).
+[[headers]]
+  for = "/app-update.json"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Access-Control-Allow-Origin = "*"

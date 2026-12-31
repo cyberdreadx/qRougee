@@ -1,0 +1,108 @@
+name: Android app
+
+# Builds the qRougee Android app. Download the result from the run's Artifacts.
+#
+# With the signing secrets below set, it makes qRougee.apk (to share) and an
+# .aab (for Google Play), both signed with your own key. That matters: phones
+# only install an update over an app signed with the same key, and removing the
+# app also removes the wallet saved in it.
+#   ANDROID_KEYSTORE_B64   base64 of your keystore
+#   ANDROID_KEYSTORE_PASS  its password
+#   ANDROID_KEY_ALIAS      key alias
+#   ANDROID_KEY_PASS       key password
+# (scripts/make-android-key.ps1 creates all four.)
+#
+# Without them it makes a test APK, signed with a throwaway key.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version (e.g. 1.0.0)"
+        default: "1.0.0"
+        required: true
+  push:
+    tags: ["app-v*"]
+  pull_request:
+    paths:
+      - "android/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SIGNED: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && github.event_name != 'pull_request' }}
+      INPUT_VERSION: ${{ github.event.inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Build web app (same as music.rougee.app)
+        run: npm run build
+      - run: npx cap sync android
+
+      - name: Version
+        run: |
+          V="$INPUT_VERSION"
+          if [ -z "$V" ]; then
+            case "$GITHUB_REF" in refs/tags/app-v*) V="${GITHUB_REF_NAME#app-v}" ;; *) V="1.0.0" ;; esac
+          fi
+          echo "$V" | grep -qE '^[0-9]+(\.[0-9]+){1,2}$' || { echo "::error::Version should look like 1.0.0"; exit 1; }
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
+
+      - name: Test APK
+        if: env.SIGNED != 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug -PversionName="$APP_VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/qRougee-test.apk"
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNED != 'true'
+        with:
+          name: qrougee-test-apk
+          path: ${{ runner.temp }}/qRougee-test.apk
+
+      - name: Signed APK and Play Store bundle
+        if: env.SIGNED == 'true'
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          trap 'rm -f "$RUNNER_TEMP/upload.jks"' EXIT
+          echo "$KS" | base64 -di > "$RUNNER_TEMP/upload.jks"
+          ./gradlew assembleRelease bundleRelease \
+            -PversionName="$APP_VERSION" -PversionCode="$GITHUB_RUN_NUMBER" \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/upload.jks" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/qRougee.apk"
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNED == 'true'
+        with:
+          name: qrougee-apk
+          path: ${{ runner.temp }}/qRougee.apk
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNED == 'true'
+        with:
+          name: qrougee-play-bundle
+          path: android/app/build/outputs/bundle/release/*.aab
