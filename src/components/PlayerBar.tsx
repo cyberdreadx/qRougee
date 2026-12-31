@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     Play,
     Pause,
@@ -17,6 +17,8 @@ import { useNavigate } from 'react-router-dom';
 import { usePlayer } from '../hooks/usePlayer';
 import { formatDuration, type Track } from '../data/mockData';
 import NowPlaying from './NowPlaying';
+import { useMediaControls } from '../hooks/useMediaControls';
+import { onGlass, setGlassTrack } from '../native/glassBars';
 
 export default function PlayerBar() {
     const navigate = useNavigate();
@@ -40,6 +42,26 @@ export default function PlayerBar() {
         cycleRepeat,
         play,
     } = usePlayer();
+
+    useMediaControls();
+
+    // The iOS 26 app draws this bar natively; feed it and run its buttons.
+    const actions = useRef({ togglePlay, next });
+    useEffect(() => { actions.current = { togglePlay, next }; });
+    useEffect(() => {
+        const off = [
+            onGlass('playerOpen', () => setExpanded(true)),
+            onGlass('playerToggle', () => actions.current.togglePlay()),
+            onGlass('playerNext', () => actions.current.next()),
+        ];
+        return () => off.forEach(f => f());
+    }, []);
+    useEffect(() => {
+        setGlassTrack({
+            title: currentTrack?.title ?? '', artist: currentTrack?.artist ?? '',
+            cover: currentTrack?.coverUrl ?? '', playing: isPlaying,
+        });
+    }, [currentTrack, isPlaying]);
 
     // Nothing playing → no bar (SoundCloud-style: the player appears on play).
     if (!currentTrack) return null;

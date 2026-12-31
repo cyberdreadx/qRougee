@@ -237,6 +237,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return () => audio.removeEventListener('timeupdate', onTime);
     }, []);
 
+    // Calls, unplugged headphones and other apps pause the audio without asking us.
+    useEffect(() => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        const follow = () => {
+            if (audio.ended || !audio.src) return;
+            const isPlaying = !audio.paused;
+            setState(prev => (prev.isPlaying === isPlaying || !prev.currentTrack ? prev : { ...prev, isPlaying }));
+        };
+        audio.addEventListener('play', follow);
+        audio.addEventListener('pause', follow);
+        return () => {
+            audio.removeEventListener('play', follow);
+            audio.removeEventListener('pause', follow);
+        };
+    }, []);
+
     // Auto-advance on track end
     useEffect(() => {
         const audio = audioRef.current;

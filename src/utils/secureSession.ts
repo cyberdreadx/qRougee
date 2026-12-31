@@ -23,6 +23,8 @@
  */
 
 import type { WalletKeys } from '@rougechain/sdk';
+import { isNative } from '../native/platform';
+import { vaultClear, vaultGet, vaultSet } from '../native/walletVault';
 
 const DB_NAME = 'qrougee-secure';
 const STORE = 'wrapkeys';
@@ -107,8 +109,16 @@ function secureAvailable(): boolean {
 
 // ── Public API ────────────────────────────────────────────────────────
 
-/** Encrypt and persist the wallet keys for the life of the tab. */
+/** Encrypt and persist the wallet keys: for the life of the tab, or in the apps until disconnected. */
 export async function secureSet(keys: WalletKeys): Promise<void> {
+    if (isNative) {
+        try {
+            await vaultSet(keys);
+            return;
+        } catch (e) {
+            console.warn('[secureSession] phone storage failed, keeping it for this session only', e);
+        }
+    }
     const json = JSON.stringify(keys);
     if (secureAvailable()) {
         try {
@@ -132,8 +142,16 @@ export async function secureSet(keys: WalletKeys): Promise<void> {
     sessionStorage.setItem(LEGACY_KEY, json);
 }
 
-/** Decrypt and return the wallet keys stored for this tab, or null. */
+/** Decrypt and return the stored wallet keys, or null. */
 export async function secureGet(): Promise<WalletKeys | null> {
+    if (isNative) {
+        try {
+            const keys = await vaultGet();
+            if (keys) return keys;
+        } catch (e) {
+            console.warn("[secureSession] couldn't open the saved wallet", e);
+        }
+    }
     const raw = sessionStorage.getItem(CT_KEY);
     if (raw && secureAvailable()) {
         try {
@@ -166,6 +184,7 @@ export async function secureGet(): Promise<WalletKeys | null> {
 
 /** Wipe all stored session key material (ciphertext, legacy blob, wrap key). */
 export async function secureClear(): Promise<void> {
+    if (isNative) await vaultClear().catch(() => { /* ignore */ });
     try { sessionStorage.removeItem(CT_KEY); } catch { /* ignore */ }
     try { sessionStorage.removeItem(LEGACY_KEY); } catch { /* ignore */ }
     try { await idbDelete(WRAP_ID); } catch { /* ignore */ }

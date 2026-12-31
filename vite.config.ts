@@ -1,10 +1,29 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import { buildInfo, writeUpdateManifest } from './scripts/app-update.mjs'
+
+/** Over-the-air app updates: stamp the build and list its files (scripts/app-update.mjs). */
+function appUpdate(): Plugin {
+  const info = buildInfo(__dirname)
+  let outDir = ''
+  let building = false
+  return {
+    name: 'app-update',
+    config: () => ({ define: { __APP_BUILD__: JSON.stringify(info) } }),
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir)
+      building = config.command === 'build'
+    },
+    closeBundle() {
+      if (building) writeUpdateManifest(outDir, info)
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), appUpdate()],
   resolve: {
     alias: {
       '@noble/hashes/sha2': path.resolve(__dirname, 'node_modules/@noble/hashes/sha2.js'),

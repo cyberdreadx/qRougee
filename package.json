@@ -11,6 +11,17 @@
     "selftest": "esbuild scripts/selftest.ts --bundle --platform=node --format=esm --outfile=scripts/.selftest.mjs --log-level=warning --external:wabt --define:import.meta.env={\\\"DEV\\\":false} \"--banner:js=import{createRequire}from'module';const require=createRequire(import.meta.url);\" && node scripts/.selftest.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
+    "@capacitor/splash-screen": "^9.0.3",
+    "@capgo/capacitor-media-session": "^9.0.8",
+    "@capgo/capacitor-native-biometric": "^9.0.3",
+    "@capgo/capacitor-updater": "^9.1.9",
     "@netlify/blobs": "^10.7.13",
     "@noble/hashes": "^2.0.1",
     "@resvg/resvg-wasm": "^2.6.2",
@@ -24,6 +35,7 @@
     "wabt": "^1.0.39"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",

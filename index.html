@@ -42,7 +42,7 @@
     <script type="module" src="/src/main.tsx"></script>
     <script>
       // Register service worker for PWA
-      if ('serviceWorker' in navigator) {
+      if ('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.()) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('/sw.js').catch(() => {});
         });

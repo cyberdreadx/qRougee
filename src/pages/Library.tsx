@@ -88,8 +88,8 @@ export default function LibraryPage() {
             setKeystoreSuccess('Keystore exported! Keep this file safe.');
             setShowExport(false);
             setPassphrase('');
-        } catch {
-            setKeystoreError('Failed to export keystore');
+        } catch (e) {
+            setKeystoreError(e instanceof Error ? e.message : 'Failed to export keystore');
         }
     };
 

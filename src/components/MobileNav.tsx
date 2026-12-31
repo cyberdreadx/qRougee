@@ -1,6 +1,8 @@
-import { NavLink, matchPath, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import { NavLink, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { Home, Search, Upload, Library, Wallet } from 'lucide-react';
 import { useHideOnScroll } from '../hooks/useHideOnScroll';
+import { onGlass, setGlassTab, startGlassBars, type GlassTab } from '../native/glassBars';
 
 const TABS = [
     { to: '/', label: 'Home', icon: Home },
@@ -15,6 +17,16 @@ export default function MobileNav() {
     const { pathname } = useLocation();
     useHideOnScroll(pathname);
     const active = TABS.findIndex(t => matchPath({ path: t.to, end: t.to === '/' }, pathname));
+
+    // The iOS 26 app draws this bar natively, with real glass (native/glassBars.ts).
+    const navigate = useNavigate();
+    const tab = active < 0 ? '' : TABS[active].label.toLowerCase() as GlassTab;
+    useEffect(() => { setGlassTab(tab); }, [tab]);
+    useEffect(() => startGlassBars(), []);
+    useEffect(() => onGlass('tab', e => {
+        const to = TABS.find(t => t.label.toLowerCase() === e.tab)?.to;
+        if (to) navigate(to);
+    }), [navigate]);
 
     return (
         <nav className="mobile-nav" aria-label="Main">

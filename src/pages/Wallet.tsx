@@ -11,6 +11,7 @@ import { useRougeChain } from '../hooks/useRougeChain';
 import { exportKeystore, importKeystore } from '../hooks/useKeystore';
 import { getNetworkId } from '../config/network';
 import * as ext from '../utils/extensionSigner';
+import { isNative } from '../native/platform';
 import ArtistProfileCard from '../components/ArtistProfileCard';
 import NameRegisterCard from '../components/NameRegisterCard';
 import { parseUnits, formatUnits, tokenDecimals } from '../utils/chainNumbers';
@@ -115,8 +116,8 @@ export default function WalletPage() {
                 await exportKeystore(walletKeys, newWalletPassword);
             }
             setShowPasswordSetup(false);
-        } catch {
-            setNewWalletPwdError('Failed to export keystore');
+        } catch (e) {
+            setNewWalletPwdError(e instanceof Error ? e.message : 'Failed to export keystore');
         }
         setNewWalletPwdBusy(false);
     };
@@ -232,8 +233,8 @@ export default function WalletPage() {
             await exportKeystore(walletKeys, exportPass);
             setShowExportModal(false);
             setExportPass('');
-        } catch {
-            setKeystoreError('Failed to export keystore');
+        } catch (e) {
+            setKeystoreError(e instanceof Error ? e.message : 'Failed to export keystore');
         }
     };
 
@@ -391,7 +392,7 @@ export default function WalletPage() {
                                 <span className="text-xs text-muted" style={{ textAlign: 'center', lineHeight: 1.3 }}>24-word phrase</span>
                             </button>
                         </div>
-                        {!extensionDetected && (
+                        {!extensionDetected && !isNative && (
                             <a
                                 href="https://chromewebstore.google.com/detail/rougechain-wallet/ilkbgjgphhaolfdjkfefdfiifipmhakj"
                                 target="_blank"
@@ -796,7 +797,7 @@ export default function WalletPage() {
                                     <LogOut size={14} /> Disconnect Wallet
                                 </button>
                                 <p className="text-xs text-muted" style={{ marginTop: 8, lineHeight: 1.4 }}>
-                                    This will clear your keys from this session. Make sure you've backed up your keystore or seed phrase first.
+                                    This will clear your keys from this {isNative ? 'phone' : 'session'}. Make sure you've backed up your keystore or seed phrase first.
                                 </p>
                             </div>
                         </div>

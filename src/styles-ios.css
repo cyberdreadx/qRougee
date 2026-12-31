@@ -52,8 +52,9 @@
   --tabbar-h: 62px;
   --mini-h: 58px;
   --chrome-gap: 10px;
-  --safe-b: env(safe-area-inset-bottom, 0px);
-  --safe-t: env(safe-area-inset-top, 0px);
+  /* The Android app supplies these itself on phones whose web view doesn't. */
+  --safe-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
 }
 
 [data-theme="dark"] {
@@ -862,3 +863,17 @@ select.form-input { appearance: none; -webkit-appearance: none; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .mobile-nav, .player-bar, .mobile-menu-btn { background: var(--bg-secondary) !important; }
 }
+
+/* ---- Inside the iPhone / Android apps ---- */
+[data-app] { -webkit-touch-callout: none; }
+[data-app] body { -webkit-user-select: none; user-select: none; }
+[data-app] :is(input, textarea, [contenteditable], code, pre, .selectable) { -webkit-user-select: text; user-select: text; }
+/* The floating bars step aside for the keyboard. */
+@media (max-width: 768px) {
+  :root[data-kb-open] :is(.mobile-nav, .player-bar) { visibility: hidden; pointer-events: none; }
+}
+/* iOS 26: these two are drawn by the app (native/glassBars.ts). The web copies
+   keep their place and are seen only when something covers the native ones. */
+[data-glass-bars] :is(.mobile-nav, .player-bar) { transition: none !important; }
+[data-glass-bars] .mobile-nav { transform: none !important; }
+[data-glass-bars] :is(.mobile-nav, .player-bar)[data-native] { opacity: 0 !important; }

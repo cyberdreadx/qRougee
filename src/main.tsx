@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './styles-ios.css'
 import App from './App'
+import { isNative } from './native/platform'
 import { startProviderNetworkSync } from './config/providerNetworkSync'
 
 // When opened inside a RougeChain wallet host (Qwalla in-app browser / extension),
@@ -20,8 +21,23 @@ window.addEventListener('vite:preloadError', () => {
   window.location.reload()
 })
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+function render() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+}
+
+if (isNative) {
+  // An update downloaded last time is switched to before anything shows.
+  void import('./native/appUpdate').then(async (update) => {
+    await update.beforeStart()
+    render()
+    const { startNative } = await import('./native/start')
+    startNative()
+    await update.afterStart()
+  })
+} else {
+  render()
+}

@@ -1,9 +1,10 @@
 import { generateNonce, signTransaction } from '@rougechain/sdk';
+import { serverUrl } from '../native/platform';
 import * as ext from './extensionSigner';
 import type { MarketSigner } from './marketplace';
 import { APPLY_TYPE, LIST_TYPE, RESOLVE_TYPE, type Application, type ApplicationFields } from './grants';
 
-const URL_PATH = '/api/artist-grants';
+const URL_PATH = serverUrl('/api/artist-grants');
 
 async function send<T>(signer: MarketSigner, type: string, fields: Record<string, unknown> = {}): Promise<T> {
     const payload = { ...fields, type, from: signer.publicKey, timestamp: Date.now(), nonce: generateNonce() };
