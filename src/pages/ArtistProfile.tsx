@@ -8,6 +8,7 @@ import { useWallet } from '../hooks/useWallet';
 import { useRougeChain } from '../hooks/useRougeChain';
 import * as ext from '../utils/extensionSigner';
 import TrackCard from '../components/TrackCard';
+import { fixArtistLink } from '../utils/nameFixes';
 import { getNetwork } from '../config/network';
 
 export default function ArtistProfile() {
@@ -24,7 +25,7 @@ export default function ArtistProfile() {
     const [followLoading, setFollowLoading] = useState(false);
 
     // id = artist name (URL-encoded)
-    const artistName = decodeURIComponent(id || '');
+    const artistName = fixArtistLink(decodeURIComponent(id || ''));
 
     // Check if this is the current user's own profile by looking at both track sources
     const allArtistTracks = allTracksUnfiltered.filter(t => t.artist === artistName);

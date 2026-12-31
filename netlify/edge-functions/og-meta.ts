@@ -13,6 +13,7 @@
  * Track and artist names come from RougeChain, looked up only for crawlers so
  * people opening the app never wait on it.
  */
+import { fixArtistLink } from '../../src/utils/nameFixes.ts';
 import {
     OG_VERSION,
     PAGES,
@@ -72,7 +73,7 @@ async function metaFor(path: string, origin: string, isBot: boolean): Promise<Me
     }
 
     if (parts[0] === 'artist' && parts[1]) {
-        const name = decodeURIComponent(parts[1]);
+        const name = fixArtistLink(decodeURIComponent(parts[1]));
         const meta: Meta = {
             title: `${name} · ${SITE}`,
             description: `Listen to ${name} on ${SITE} — music NFTs on RougeChain. Artists earn royalties on every sale.`,
