@@ -739,3 +739,126 @@ select.form-input { appearance: none; -webkit-appearance: none; }
   .wizard-steps .wizard-step { flex: 1; justify-content: center; flex-direction: column; gap: 6px; }
   .wizard-steps .wizard-step-label { display: block; font-size: 0.75rem; }
 }
+
+/* ============================================================
+   Clear "lens" glass, matching RouGee: what's behind stays readable
+   through it, only softened, and the rim catches the light.
+   ============================================================ */
+:root {
+  --lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.22) 45%, rgba(255, 255, 255, 0.36) 100%), rgba(255, 255, 255, 0.26);
+  --lens-blur: blur(10px) saturate(1.9) brightness(1.04);
+  --lens-rim: inset 0 1px 0 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 0 rgba(255, 255, 255, 0.5),
+    inset 1.5px 0 1px -0.5px rgba(255, 255, 255, 0.6), inset -1.5px 0 1px -0.5px rgba(255, 255, 255, 0.6),
+    inset 0 0 10px 1px rgba(255, 255, 255, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+  --lens-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.3), 0 2px 6px -2px rgba(0, 0, 0, 0.14);
+  --lens-thumb: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.62));
+  --lens-thumb-rim: inset 0 1px 0.5px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 2px 8px -2px rgba(0, 0, 0, 0.22);
+  --lens-ink: none;
+  --glide: 450ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+[data-theme="dark"] {
+  --lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0.05) 100%), rgba(24, 24, 28, 0.34);
+  --lens-blur: blur(9px) saturate(1.9) brightness(1.08);
+  --lens-rim: inset 0 1px 0 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 1.5px 0 1px -0.5px rgba(255, 255, 255, 0.2), inset -1.5px 0 1px -0.5px rgba(255, 255, 255, 0.2),
+    inset 0 0 10px 1px rgba(255, 255, 255, 0.07), 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  --lens-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.65), 0 2px 6px -2px rgba(0, 0, 0, 0.35);
+  --lens-thumb: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.16));
+  --lens-thumb-rim: inset 0 1px 0.5px 0 rgba(255, 255, 255, 0.5), inset 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  --lens-ink: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+}
+
+.mobile-nav,
+.player-bar,
+.mobile-menu-btn {
+  background: var(--lens-bg);
+  -webkit-backdrop-filter: var(--lens-blur);
+  backdrop-filter: var(--lens-blur);
+  box-shadow: var(--lens-rim), var(--lens-shadow);
+}
+.mobile-nav svg, .player-btn svg, .mobile-menu-btn svg { filter: var(--lens-ink); }
+/* Small text sits on this one, so it's a little less clear. */
+.player-bar { -webkit-backdrop-filter: blur(16px) saturate(1.9); backdrop-filter: blur(16px) saturate(1.9); }
+
+/* Panels and sheets keep the frosted fill but get the same lit rim. */
+.sidebar, .qr-sheet, .sidebar-overlay > div {
+  box-shadow: var(--lens-rim), var(--glass-shadow) !important;
+}
+
+/* Segmented controls and grey buttons: a pane of glass that lights up. */
+.song-back { background: var(--lens-bg); -webkit-backdrop-filter: var(--lens-blur); backdrop-filter: var(--lens-blur); box-shadow: var(--lens-rim), var(--lens-shadow); }
+.tabs { box-shadow: var(--lens-rim); }
+.tab { transition: background var(--glide), box-shadow var(--glide); }
+.tab.active,
+[data-theme="dark"] .tab.active { background: var(--lens-thumb); box-shadow: var(--lens-thumb-rim); }
+.btn-secondary { box-shadow: var(--lens-rim); }
+.btn-secondary:active:not(:disabled), .mobile-menu-btn:active { transform: scale(0.92); }
+.mobile-menu-btn { transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@media (max-width: 768px) {
+  /* The page scrolls behind the top bar, which fades out instead of ending on a line. */
+  .main-content { position: relative; }
+  .mobile-header {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 40;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  .mobile-header > * { position: relative; pointer-events: auto; }
+  .mobile-header::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -14px 0;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 82%, transparent), color-mix(in srgb, var(--bg) 50%, transparent) 60%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.8);
+    backdrop-filter: blur(16px) saturate(1.8);
+    -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent);
+    mask-image: linear-gradient(to bottom, #000 62%, transparent);
+  }
+  .page-content {
+    padding-top: calc(54px + var(--safe-t));
+    scroll-padding-top: calc(66px + var(--safe-t));
+  }
+
+  /* The song's colours run up behind the top bar too. */
+  .song-page > .cover-backdrop[aria-hidden]:first-child { inset: calc(-54px - var(--safe-t)) 0 auto !important; height: calc(474px + var(--safe-t)); }
+
+  .mobile-nav { gap: 0; transition: transform var(--glide), opacity 300ms ease; }
+  .mobile-nav-pill {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    bottom: 6px;
+    border-radius: 999px;
+    background: var(--lens-thumb);
+    box-shadow: var(--lens-thumb-rim);
+    transition: transform var(--spring), opacity 200ms ease;
+  }
+  .mobile-nav-item { position: relative; min-width: 0; }
+  .mobile-nav-item.active { background: none; }
+  [data-theme="dark"] .mobile-nav-item.active { color: #fff; }
+  .player-bar { transition: bottom var(--glide); }
+
+  /* Scrolling down: the tabs slide away and the mini player takes their place. */
+  :root[data-nav-hidden] .mobile-nav:not(:has(:focus-visible)) {
+    transform: translateY(180%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  :root[data-nav-hidden] .player-bar { bottom: calc(var(--chrome-gap) + var(--safe-b)) !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-nav, .mobile-nav-pill, .player-bar, .tab { transition: none; }
+}
+/* "Reduce transparency", and browsers without the effect: solid surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  .mobile-nav, .player-bar, .mobile-menu-btn, .sidebar, .qr-sheet { background: var(--bg-secondary); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .mobile-nav, .player-bar, .mobile-menu-btn { background: var(--bg-secondary) !important; }
+}
