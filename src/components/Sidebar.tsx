@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Home, Search, Library, Upload, Wallet, X, ArrowLeftRight, TrendingUp, Sun, Moon, Compass, Store, Gem, ListMusic, ChevronDown, CircleHelp } from 'lucide-react';
+import { Home, Search, Library, Upload, Wallet, X, ArrowLeftRight, TrendingUp, Sun, Moon, Compass, Store, Gem, ListMusic, ChevronDown, CircleHelp, Inbox } from 'lucide-react';
 import { useWallet, truncateKey } from '../hooks/useWallet';
 import { useSidebar } from '../hooks/useSidebar';
 import { useTheme } from '../hooks/useTheme';
 import NetworkSwitcher from './NetworkSwitcher';
 import { useOnboarding } from './Onboarding';
+import { GRANTS_OWNER } from '../utils/grants';
+import { countWaiting } from '../utils/grantsClient';
 
 export default function Sidebar() {
     const { isConnected, publicKey, address, isLoading, connectExtension, connectFromKeys, extensionDetected } = useWallet();
@@ -18,6 +20,15 @@ export default function Sidebar() {
     const [importPub, setImportPub] = useState('');
     const [importPriv, setImportPriv] = useState('');
     const [importError, setImportError] = useState('');
+
+    // Only the owner sees applications, so only the owner asks how many there are.
+    const [waiting, setWaiting] = useState(0);
+    useEffect(() => {
+        if (address !== GRANTS_OWNER) return;
+        let cancelled = false;
+        countWaiting().then(n => { if (!cancelled) setWaiting(n); });
+        return () => { cancelled = true; };
+    }, [address, location.pathname]);
 
     // Close sidebar only on actual route changes (not initial mount)
     useEffect(() => {
@@ -93,7 +104,7 @@ export default function Sidebar() {
 
                     <NavSection id="create" title="Create">
                         <NavLink to="/upload" data-tip="nav-mint" className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
-                            <Upload /> Mint Track
+                            <Upload /> Upload a song
                         </NavLink>
                         <NavLink to="/trade" className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
                             <ArrowLeftRight /> Trade
@@ -111,6 +122,11 @@ export default function Sidebar() {
                             <Compass /> Explorer
                         </NavLink>
                     </NavSection>
+                    {address === GRANTS_OWNER && (
+                        <NavLink to="/applications" className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
+                            <Inbox /> Applications{waiting > 0 ? ` (${waiting})` : ''}
+                        </NavLink>
+                    )}
                 </nav>
 
                 <NetworkSwitcher />
