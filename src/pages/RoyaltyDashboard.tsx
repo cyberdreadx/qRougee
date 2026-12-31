@@ -6,6 +6,7 @@ import { useRougeChain } from '../hooks/useRougeChain';
 import { useNftTracks } from '../hooks/useNftTracks';
 import RoyaltySplitterPanel from '../components/RoyaltySplitterPanel';
 import { formatDuration } from '../data/mockData';
+import { fixName } from '../utils/nameFixes';
 import type { NftToken } from '@rougechain/sdk';
 
 export default function RoyaltyDashboard() {
@@ -25,8 +26,8 @@ export default function RoyaltyDashboard() {
                 return {
                     id: `${t.collection_id}_${t.token_id}`,
                     title: t.name || 'Untitled',
-                    artist: attrs.artist || (t.creator || '').slice(0, 8) + '...',
-                    album: col?.name || '',
+                    artist: fixName(t.collection_id, attrs.artist || (t.creator || '').slice(0, 8) + '...'),
+                    album: fixName(t.collection_id, col?.name || ''),
                     duration: parseInt(attrs.duration || '0', 10) || 210,
                     coverUrl: attrs.coverUrl || col?.image || '',
                     audioUrl: attrs.audioUrl || '',

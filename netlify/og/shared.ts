@@ -2,6 +2,8 @@
  * Share-card data shared by the edge function (which writes the og: tags) and
  * the image function (which draws the PNG). No Node- or Deno-only imports here.
  */
+// The extension is needed: the edge function runs on Deno.
+import { fixArtistLink, fixName } from '../../src/utils/nameFixes.ts';
 
 export const SITE = 'qRougee';
 export const SITE_URL = 'https://music.rougee.app';
@@ -178,11 +180,12 @@ const shortKey = (k: string) => (k.length > 16 ? `${k.slice(0, 8)}…${k.slice(-
 
 function toTrack(id: string, t: Token, c: Collection | null): TrackMeta {
     const a = t.attributes ?? {};
+    const col = parseTrackId(id)?.collectionId ?? '';
     return {
         id,
         title: str(t.name) ?? 'Untitled',
-        artist: str(a.artist) ?? shortKey(t.creator ?? ''),
-        collection: str(c?.name) ?? '',
+        artist: fixName(col, str(a.artist) ?? shortKey(t.creator ?? '')),
+        collection: fixName(col, str(c?.name) ?? ''),
         coverUrl: fixUrl(str(a.coverUrl)) ?? fixUrl(str(c?.image)),
         genre: str(a.genre) && a.genre !== 'Unknown' ? str(a.genre) : null,
         duration: parseInt(String(a.duration ?? '0'), 10) || 0,
@@ -209,6 +212,7 @@ export async function fetchTrack(id: string, ms = 2500): Promise<TrackMeta | nul
 
 /** An artist (by display name, as in /artist/:name): track count + a few covers. */
 export async function fetchArtist(name: string, ms = 3000): Promise<ArtistMeta> {
+    name = fixArtistLink(name);
     const out: ArtistMeta = { name, tracks: 0, covers: [] };
     const cols = await getJson<{ collections?: Collection[] }>('/nft/collections', ms);
     const list = (cols?.collections ?? []).filter((c) => (c.minted ?? 1) > 0).slice(0, 40);

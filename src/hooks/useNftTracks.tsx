@@ -4,6 +4,7 @@ import { useRougeChain } from './useRougeChain';
 import { MOCK_TRACKS, type Track, type RoyaltySplit, type RoyaltyPayee } from '../data/mockData';
 import { coverFallback } from '../utils/coverArt';
 import { isGenuineToken } from '../utils/artLock';
+import { fixName } from '../utils/nameFixes';
 
 // Older mints stored IPFS URLs with an unencoded folder name (raw spaces / em-dash), which
 // won't load. Percent-encode http(s) URLs so both audio and cover resolve (encodeURI is
@@ -50,8 +51,8 @@ function nftTokenToTrack(token: NftToken, collection: NftCollection): Track {
     return {
         id: `${token.collection_id}_${token.token_id}`,
         title: token.name || 'Untitled',
-        artist: attrs.artist || truncateCreator(token.creator || ''),
-        album: collection.name || 'Unknown Collection',
+        artist: fixName(token.collection_id, attrs.artist || truncateCreator(token.creator || '')),
+        album: fixName(token.collection_id, collection.name || 'Unknown Collection'),
         // 0 = unknown (legacy tracks minted before duration was captured). The
         // player backfills the real length from the audio element on load, and
         // formatDuration renders 0 as "--:--" rather than a fabricated time.
