@@ -21,7 +21,7 @@ export default function CoverBackdrop({
         ? 'radial-gradient(120% 90% at 50% 0%, var(--bg) 0%, transparent 55%, var(--bg) 100%)'
         : 'linear-gradient(to bottom, transparent 0%, var(--bg) 92%)';
     return (
-        <div aria-hidden style={{ position: 'absolute', inset: 0, overflow: 'hidden', zIndex: 0, pointerEvents: 'none' }}>
+        <div aria-hidden className="cover-backdrop" style={{ position: 'absolute', inset: 0, overflow: 'hidden', zIndex: 0, pointerEvents: 'none' }}>
             <div
                 style={{
                     position: 'absolute', inset: '-15%',
