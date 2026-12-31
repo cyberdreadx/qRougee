@@ -1,37 +1,20 @@
-// qRougee Service Worker — offline caching + PWA support
-const CACHE_NAME = 'qrougee-v3';
-const PRECACHE_URLS = [
-  '/',
-  '/index.html',
-  '/icon-192.png',
-  '/icon-512.png',
-];
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
-  );
-  self.skipWaiting();
-});
+// qRougee service worker. It deliberately caches nothing.
+//
+// Earlier versions saved the home page once and served that copy forever, so
+// after a deploy returning visitors got a page pointing at files that no longer
+// existed: a blank screen. This version removes those copies and reloads any
+// tab that was opened from one.
+self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
-});
-
-self.addEventListener('fetch', (event) => {
-  // Network-first for API calls, cache-first for assets
-  if (event.request.url.includes('/api/') || event.request.url.includes('testnet.rougechain')) {
-    event.respondWith(
-      fetch(event.request).catch(() => caches.match(event.request))
-    );
-  } else {
-    event.respondWith(
-      caches.match(event.request).then((cached) => cached || fetch(event.request))
-    );
-  }
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter((k) => k.startsWith('qrougee-'));
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+    if (!old.length) return;
+    const tabs = await self.clients.matchAll({ type: 'window' });
+    // Don't wait for these: the reload needs this worker active first, and
+    // waiting here crashed Chrome.
+    tabs.forEach((t) => { t.navigate(t.url).catch(() => {}); });
+  })());
 });
