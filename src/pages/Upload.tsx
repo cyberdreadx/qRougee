@@ -17,6 +17,7 @@ import { useNftTracks } from '../hooks/useNftTracks';
 import * as ext from '../utils/extensionSigner';
 import { lockedEditionActive, coverToLockedImage, sha256Hex, collectibleArtAttributes, LOCKED_DEFAULT_MAX_SUPPLY, LOCKED_IMAGE_MAX_BYTES } from '../utils/lockedEdition';
 import { COLLECTIBLE_TYPE } from '../utils/artLock';
+import { uploadCost, xrgeShort, FEE_COLLECTION, FEE_MINT, MIN_POOL_XRGE } from '../utils/uploadCost';
 
 interface MintForm {
     title: string;
@@ -308,6 +309,14 @@ export default function UploadPage() {
         return true;
     };
 
+    const cost = uploadCost({
+        poolXrge: form.poolXrge,
+        splitter: form.royaltyPayees.some(p => p.address.trim() && p.pct > 0),
+        collectible: form.collectibleEnabled,
+    });
+    const shownBalance = Number(balance.replace(/,/g, '')) || 0;
+    const short = xrgeShort(shownBalance, cost.total);
+
     const handlePublish = async () => {
         if (!walletKeys) return;
         // Hard guard: never mint a track without playable audio. This also catches
@@ -326,6 +335,23 @@ export default function UploadPage() {
         setMintError(null);
 
         try {
+            // Publishing is several paid transactions. Check there's enough for all
+            // of them first, so nobody pays for half a song.
+            setMintStep('Checking your balance...');
+            let have: number;
+            try {
+                have = (await rc.getBalance(walletKeys.publicKey)).balance;
+            } catch {
+                throw new Error("Couldn't check your balance, so nothing was sent. Try again in a moment.");
+            }
+            const missing = xrgeShort(have, cost.total);
+            if (missing > 0) {
+                throw new Error(
+                    `Publishing this song takes ${cost.total.toLocaleString()} XRGE and you have ${have.toLocaleString('en-US', { maximumFractionDigits: 2 })}. ` +
+                    `You need ${missing.toLocaleString()} more. Nothing was sent.`,
+                );
+            }
+
             const tokenSymbol = (form.ticker || form.title)
                 .replace(/[^a-zA-Z0-9]/g, '')
                 .toUpperCase()
@@ -531,7 +557,7 @@ export default function UploadPage() {
             setMintStep('Creating liquidity pool...');
             try {
                 const poolTokens = Math.floor(form.tokenSupply * (form.poolPct / 100));
-                const poolXrge = Math.max(10, form.poolXrge);
+                const poolXrge = cost.pool;
                 const poolOpts = { tokenA: 'XRGE', tokenB: tokenSymbol, amountA: poolXrge, amountB: poolTokens };
                 if (isExtensionWallet) {
                     await ext.dexCreatePool(walletKeys.publicKey, poolOpts);
@@ -702,6 +728,8 @@ export default function UploadPage() {
             <h1 style={{ marginBottom: 8 }}>Mint a Track</h1>
             <p className="text-muted" style={{ marginBottom: 24 }}>
                 Upload → Mint Master NFT → Configure Tokenomics → Publish · Balance: {balance} XRGE
+                <br />
+                Costs {cost.total.toLocaleString()} XRGE with your current settings ({cost.fees} in fees, {cost.pool.toLocaleString()} into your song's pool).
             </p>
 
             {/* Step Progress */}
@@ -1029,7 +1057,7 @@ export default function UploadPage() {
                             </div>
                             <div className="chain-info-row">
                                 <span className="chain-info-label">Est. Cost</span>
-                                <span className="chain-info-value">~0.5 XRGE</span>
+                                <span className="chain-info-value">{FEE_COLLECTION + FEE_MINT} XRGE</span>
                             </div>
                         </div>
                         <p className="text-sm text-muted">
@@ -1525,10 +1553,25 @@ export default function UploadPage() {
                                 </span>
                             </div>
                             <div className="chain-info-row">
-                                <span className="chain-info-label">Est. Cost</span>
-                                <span className="chain-info-value">~2 XRGE fees + {form.poolXrge} XRGE for pool</span>
+                                <span className="chain-info-label">Fees</span>
+                                <span className="chain-info-value">{cost.fees.toLocaleString()} XRGE</span>
+                            </div>
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">Into your song's pool</span>
+                                <span className="chain-info-value">{cost.pool.toLocaleString()} XRGE</span>
+                            </div>
+                            <div className="chain-info-row">
+                                <span className="chain-info-label">Total needed</span>
+                                <span className="chain-info-value">{cost.total.toLocaleString()} XRGE</span>
                             </div>
                         </div>
+
+                        {short > 0 && !isMinting && (
+                            <p role="alert" className="text-sm" style={{ color: '#f87171', textAlign: 'center', marginBottom: 12 }}>
+                                You have {balance} XRGE. You need {short.toLocaleString()} more to publish
+                                {shownBalance >= cost.fees + MIN_POOL_XRGE ? `, or put less in the pool (${MIN_POOL_XRGE} minimum).` : '.'}
+                            </p>
+                        )}
 
                         {!payeesValid && (
                             <p className="text-xs" style={{ color: '#f87171', textAlign: 'center', marginBottom: 8 }}>

@@ -160,6 +160,13 @@ async function main() {
         } catch (e) { check(`splitter deploy is signed (${s.isExtension ? 'extension' : 'built-in'})`, false, String(e)); }
     }
 
+    // 9. Publishing costs match what the chain charges
+    const { uploadCost, xrgeShort } = await import('../src/utils/uploadCost');
+    const base = uploadCost({ poolXrge: 500, splitter: false, collectible: false });
+    check('a song costs 165 in fees plus the pool', base.fees === 165 && base.total === 665);
+    check('extras add their fees', uploadCost({ poolXrge: 1, splitter: true, collectible: true }).total === 235);
+    check('balance check rounds up and allows the exact amount', xrgeShort(664.5, 665) === 1 && xrgeShort(665, 665) === 0);
+
     void serializePayload; void realFetch;
     console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
     process.exit(failures ? 1 : 0);
